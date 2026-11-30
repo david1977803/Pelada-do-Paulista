@@ -197,7 +197,13 @@ async function flush(){
 function merge(d){const b=blank();const o=Object.assign(b,d||{});o.config=Object.assign(blank().config,o.config||{});o.jogo=Object.assign(blank().jogo,o.jogo||{});(o.jogadores||[]).forEach(j=>{if(POS_OLD[j.pos])j.pos=POS_OLD[j.pos]});if((o.v||1)<2){o.config.porTime=11;if(o.config.vagas<22)o.config.vagas=22;o.v=2}
   if(!Array.isArray(o.pagamentos))o.pagamentos=[];
   Object.entries(o.pagMensal||{}).forEach(([k,m])=>Object.entries(m||{}).forEach(([jid,v])=>o.pagamentos.push({id:uid(),jid,valor:+v||0,data:k+"-01",obs:"Mensalidade "+k})));
-  o.pagMensal={};return o}
+  o.pagMensal={};
+  const R=(o.jogo&&o.jogo.rodadas)||[];
+  R.forEach((r,i)=>{if(i===0||r.lado)return;const pv=R[i-1].venc;
+    if(pv==="b"){[r.a,r.b]=[r.b,r.a];if(r.venc)r.venc=r.venc==="a"?"b":"a";
+      const g=o.jogo.gk||{},ka="r"+r.n+"a",kb="r"+r.n+"b",ga=g[ka],gb=g[kb];if(gb)g[ka]=gb;else delete g[ka];if(ga)g[kb]=ga;else delete g[kb]}
+    r.lado=1});
+  return o}
 function aplicarRemoto(){if(dirty||saving||!remotoAtual)return;const d=Object.assign({},remotoAtual||{});if(isAdmin&&remotoCaixa)Object.assign(d,remotoCaixa);S=merge(d);lsSet();render()}
 
 function init(){
@@ -662,8 +668,9 @@ function vencedor(lado){
   const r=rodAtual();if(!r||r.venc)return;
   r.venc=lado;r.fim=Date.now();const W=r[lado];
   const chal=desafiante(W.ids);const n=r.n+1;S.jogo.gk=S.jogo.gk||{};
-  const gW=S.jogo.gk["r"+r.n+lado];if(gW&&W.ids.includes(gW))S.jogo.gk["r"+n+"a"]=gW;
-  rods().push({n,a:{ids:W.ids.slice(),cor:W.cor,nome:W.nome},b:{ids:chal,cor:1-W.cor,nome:"Time "+(r.n+2)},venc:null,ini:Date.now()});
+  const gW=S.jogo.gk["r"+r.n+lado];if(gW&&W.ids.includes(gW))S.jogo.gk["r"+n+lado]=gW;
+  const fica={ids:W.ids.slice(),cor:W.cor,nome:W.nome},entra={ids:chal,cor:1-W.cor,nome:"Time "+(r.n+2)};
+  rods().push(lado==="a"?{n,a:fica,b:entra,venc:null,ini:Date.now(),lado:1}:{n,a:entra,b:fica,venc:null,ini:Date.now(),lado:1});
   S.jogo.crono={acum:0,ini:null};campoRod=null;campoProx=false;commit();toast(`${W.nome} venceu · ${n}º jogo: ${W.nome} x Time ${r.n+2}`);
 }
 function desfazerResultado(){
