@@ -359,10 +359,10 @@ function editJogo(){
 function saveJogo(){const c=S.config;c.nome=$("#f_nome").value.trim()||"Pelada";c.local=$("#f_local").value.trim();S.jogo.data=$("#f_data").value||S.jogo.data;c.horario=$("#f_hor").value;c.vagas=Math.max(2,+$("#f_vagas").value||20);c.nTimes=+$("#f_nt").value;c.valorMensal=+$("#f_vm").value||0;c.inicioCobranca=$("#f_ini").value||c.inicioCobranca;c.valorAvulso=+$("#f_va").value||0;closeSheet();commit()}
 function encerrar(){
   const ch=(S.jogo.chegada||[]).filter(P);
-  confirmar("Encerrar o jogo de "+fmtDate(S.jogo.data)+"? "+(ch.length?"Os "+ch.length+" jogadores que chegaram passam a contar como \"jogaram o jogo anterior\"":"Os confirmados vão para o histórico")+" e a lista é zerada para a semana seguinte.",()=>{
+  confirmar("Encerrar o jogo de "+fmtDate(S.jogo.data)+"? "+(ch.length?"Os "+ch.length+" jogadores que chegaram passam a contar como \"jogaram o jogo anterior\"":"Os confirmados vão para o histórico")+". A lista de quem jogou fica gravada no Histórico (aba Placar) e o app se prepara para o próximo domingo.",()=>{
     const presentes=ch.length?ch:lists().conf;
     presentes.forEach(id=>S.presencas[id]=(S.presencas[id]||0)+1);
-    S.jogos.push({data:S.jogo.data,presentes:presentes.slice()});
+    {const reg=registroAtual();reg.presentes=presentes.slice();reg.lista=presentes.map(id=>({id,nome:P(id).nome,pos:P(id).pos,hora:(S.jogo.hora||{})[id]||null}));S.jogos=S.jogos.filter(g=>g.data!==reg.data);S.jogos.push(reg)}
     S.anterior=presentes.slice();S.anteriorData=S.jogo.data;
     const [y,m,d]=S.jogo.data.split("-");const n=new Date(+y,+m-1,+d+7);
     S.jogo={data:iso(n),status:{},ordem:[],chegada:[],fixo:null};S.times=[];commit();toast("Próximo jogo: "+fmtDate(S.jogo.data));
@@ -818,9 +818,53 @@ function montarDe(f){const N=11;const gk=f.find(id=>P(id).pos==="Goleiro");
   return [...(gk?[gk]:[]),...pega]}
 function proximosTimes(r){const f=filaPrioridade([...r.a.ids,...r.b.ids]);const t3=montarDe(f);const t4=montarDe(f.filter(x=>!t3.includes(x)));return [t3,t4]}
 
+// ---------- Histórico das peladas ----------
+function registroAtual(){
+  const ch=(S.jogo.chegada||[]).filter(P);const ids=ch.length?ch:lists().conf;const h=S.jogo.hora||{};
+  return{data:S.jogo.data,presentes:ids.slice(),
+    lista:ids.map(id=>({id,nome:P(id).nome,pos:P(id).pos,hora:h[id]||null})),
+    jogosDia:rods().map(r=>({n:r.n,a:nomeLado(r.a),b:nomeLado(r.b),venc:r.venc?nomeLado(r[r.venc]):null}))};
+}
+function listaDe(g){return g.lista||(g.presentes||[]).map(id=>({id,nome:P(id)?P(id).nome:"(excluído)",pos:P(id)?P(id).pos:"",hora:null}))}
+function fmtDataLonga(s){const [y,m,d]=s.split("-");return new Date(+y,+m-1,+d).toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"2-digit",year:"numeric"})}
+function txtPelada(g){
+  const L=listaDe(g);
+  let t=`⚽ *${S.config.nome||"Pelada"}*\n📅 ${fmtDataLonga(g.data)}\n👥 ${L.length} jogadores\n\n`;
+  t+=L.map((x,i)=>`${i+1}. ${x.nome}${x.pos==="Goleiro"?" 🧤":""}${x.hora?" – "+hhmm(x.hora):""}`).join("\n");
+  if((g.jogosDia||[]).length)t+=`\n\n🏆 *Jogos do dia*\n`+g.jogosDia.map(j=>`${j.n}º: ${j.a} x ${j.b}${j.venc?" – venceu "+j.venc:" – sem resultado"}`).join("\n");
+  return t;
+}
+function baixarTexto(nome,txt,tipo="text/plain"){try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["﻿"+txt],{type:tipo+";charset=utf-8"}));a.download=nome;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}catch(e){toast("Não foi possível baixar aqui; use Copiar")}}
+async function compartilhar(txt){if(navigator.share){try{await navigator.share({text:txt});return}catch(e){if(e&&e.name==="AbortError")return}}copy(txt)}
+function verPelada(i){
+  const g=i==="atual"?registroAtual():S.jogos[i];const L=listaDe(g);const t=txtPelada(g);
+  window._txtPelada=t;
+  openSheet(`<h3>${i==="atual"?"Hoje (em andamento) · ":""}${esc(fmtDataLonga(g.data))}</h3><div class="meta">${L.length} jogadores${(g.jogosDia||[]).length?" · "+g.jogosDia.length+" jogos":""}</div>
+  <div class="acts" style="margin-top:10px"><button class="btn" onclick="copy(window._txtPelada)">📋 Copiar</button><button class="btn sec" onclick="compartilhar(window._txtPelada)">📤 Compartilhar</button><button class="btn sec" onclick="baixarTexto('pelada-${g.data}.txt',window._txtPelada)">⬇ Exportar</button></div>
+  <pre class="share" style="max-height:50vh">${esc(t)}</pre>
+  <div class="acts">${i!=="atual"?`<button class="btn danger admonly" onclick="apagarPelada(${i})">Apagar</button>`:""}<button class="btn sec" onclick="closeSheet()">Fechar</button></div>`);
+}
+function apagarPelada(i){confirmar("Apagar o registro de "+fmtDate(S.jogos[i].data)+" do histórico?",()=>{S.jogos.splice(i,1);commit()},"Apagar")}
+function exportarHistorico(){
+  const linhas=[["Data","Ordem","Jogador","Posição","Chegada"]];
+  S.jogos.forEach(g=>listaDe(g).forEach((x,i)=>linhas.push([g.data,i+1,x.nome,x.pos,x.hora?hhmm(x.hora):""])));
+  const csv=linhas.map(l=>l.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(";")).join("\r\n");
+  baixarTexto("historico-peladas.csv",csv,"text/csv");
+}
+function vHistorico(){
+  const J=S.jogos.map((g,i)=>[g,i]).sort((a,b)=>b[0].data.localeCompare(a[0].data));
+  const atual=(S.jogo.chegada||[]).filter(P).length;
+  return `<div class="card"><h2>📜 Histórico das peladas<span class="r">${J.length} registradas</span></h2>
+  <ul class="list">${atual?`<li onclick="verPelada('atual')" style="cursor:pointer"><div class="grow"><div class="name">${esc(fmtDataLonga(S.jogo.data))}</div><div class="meta">em andamento · ${atual} jogadores</div></div><span class="pill amb">hoje</span></li>`:""}
+  ${J.map(([g,i])=>`<li onclick="verPelada(${i})" style="cursor:pointer"><div class="grow"><div class="name">${esc(fmtDataLonga(g.data))}</div><div class="meta">${listaDe(g).length} jogadores${(g.jogosDia||[]).length?" · "+g.jogosDia.length+" jogos":""}</div></div><span class="pill g">ver lista</span></li>`).join("")}</ul>
+  ${!J.length&&!atual?`<div class="empty">A lista de cada pelada é gravada aqui quando um administrador toca em "Encerrar e próximo" na aba Jogo.</div>`:""}
+  ${J.length?`<button class="btn sec full keep" style="margin-top:8px" onclick="exportarHistorico()">⬇ Exportar histórico completo (planilha CSV)</button>`:""}
+  <div class="note">Toque numa data para ver a lista e copiar, compartilhar ou exportar.</div></div>`;
+}
+
 // ---------- Placar ----------
 function vPlacar(){
-  let h="";
+  let h=vHistorico();
   if(live){
     const A=live.a,B=live.b;const cA=TEAM_COLORS[A],cB=TEAM_COLORS[B];
     const g=k=>live.gols.filter(x=>x.t===k).length;
