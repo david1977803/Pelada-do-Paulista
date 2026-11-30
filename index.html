@@ -553,7 +553,7 @@ function vCampo(){
     const cor=TEAM_COLORS[t][1];
     return escalar(ids,(S.jogo.gk||{})["t"+t]).map(p=>{const x=topo?100-p.x:p.x,y=topo?140-p.y:p.y;const st=`left:${x}%;top:${y/1.4}%`;
       if(p.livre)return `<div class="pl" style="${st}" onclick="vagaLivre('t:${t}')"><div class="av livre">+</div></div>`;
-      if(p.vazio)return `<div class="pl" style="${st}" onclick="escolherGoleiro('t${t}',S.times[${t}]||[])"><div class="av" style="border-color:${cor};opacity:.7">🧤</div><div class="pn">GOLEIRO?</div></div>`;
+      if(p.vazio)return `<div class="pl" style="${st}" onclick="vagaLivre('t:${t}:gol')"><div class="av livre">+</div></div>`;
       const j=P(p.id);const red=ch&&t<2&&!ant.has(p.id);
       return `<div class="pl" style="${st}" onclick="tapJog('${p.id}',${t})">${avOrd(j,red?"#ef4444":cor,chg.indexOf(p.id))}<div class="pn">${esc(j.nome)}</div></div>`}).join("")};
   return `<div class="campo">
@@ -717,7 +717,7 @@ function vRodada(){
   const draw=(side,topo)=>{const s=r[side];const cor=TEAM_COLORS[s.cor][1];const chave="r"+r.n+side;
     return escalar(s.ids,(S.jogo.gk||{})[chave]).map(p=>{const x=topo?100-p.x:p.x,y=topo?140-p.y:p.y;const st=`left:${x}%;top:${y/1.4}%`;
       if(p.livre)return `<div class="pl" style="${st}" ${atual?`onclick="vagaLivre('rod:${side}')"`:""}><div class="av livre">${atual?"+":""}</div></div>`;
-      if(p.vazio)return `<div class="pl" style="${st}" ${atual?`onclick="escolherGoleiro('${chave}',rodAtual().${side}.ids)"`:""}><div class="av" style="border-color:${cor};opacity:.7">🧤</div><div class="pn">GOLEIRO?</div></div>`;
+      if(p.vazio)return `<div class="pl" style="${st}" ${atual?`onclick="vagaLivre('rod:${side}:gol')"`:""}><div class="av livre">${atual?"+":""}</div></div>`;
       const j=P(p.id);const red=side==="b"&&r.n>1&&antesDe.has(p.id);
       return `<div class="pl" style="${st}" onclick="${atual?`tapJog('${p.id}','rod')`:`infoJog('${p.id}')`}">${avOrd(j,red?"#ef4444":cor,ch.indexOf(p.id))}<div class="pn">${esc(j.nome)}</div></div>`}).join("")};
   const lbl=s=>`<div class="tlbl"><b>${esc(s.nome).toUpperCase()}</b> <span class="tcor" style="color:${TXT_COR[TEAM_COLORS[s.cor][1]]}">(${TEAM_COLORS[s.cor][0].toUpperCase()})</span><small>${s.ids.filter(P).length} jogadores</small></div>`;
@@ -737,7 +737,7 @@ function vRodada(){
     <button class="btn sec full adm" style="margin:6px 0" onclick="desfazerResultado()">↶ Desfazer último resultado</button>
     <button class="btn danger full" style="margin:6px 0" onclick="limparTimes()">Limpar todos os jogadores dos times</button>
     <div class="legend"><span class="lg"><i style="background:none;border:3px solid #ef4444"></i>contorno vermelho = completando (já jogou hoje)</span><span class="lg"><b style="font-size:11px">nº</b> = ordem de chegada</span></div>
-    <div class="note" style="text-align:center"><b>Dois toques no jogador</b> para trocar, substituir, retirar ou colocar no gol. Toque no "GOLEIRO?" para escolher quem vai para o gol e numa <b>vaga vazia (+)</b> para colocar um jogador.</div></div>`;
+    <div class="note" style="text-align:center"><b>Dois toques no jogador</b> para trocar, substituir, retirar ou colocar no gol. Toque numa <b>vaga vazia (+)</b>, inclusive a do gol, para colocar um jogador.</div></div>`;
 }
 function avOrd(j,cor,i){return `<div class="avw">${avatar(j,cor)}${i>=0?`<span class="ord">${i+1}</span>`:""}</div>`}
 // ---------- Ordem de chegada manual ----------
@@ -747,23 +747,28 @@ const hhmm=t=>t?new Date(t).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2
 // ---------- Vaga vazia: escolher jogador para completar ----------
 function vagaLivre(ctx){
   if(RO())return;
-  const [modo,lado]=ctx.split(":");const ch=S.jogo.chegada||[];
-  let fora=[],titulo="";
+  const [modo,lado,gol]=ctx.split(":");const ch=S.jogo.chegada||[];
+  let fora=[],titulo="",doTime=[];
+  if(gol){if(modo==="rod"){const r=rodAtual();doTime=r?r[lado].ids.filter(P):[]}else doTime=(S.times[+lado]||[]).filter(P)}
   if(modo==="rod"){const r=rodAtual();if(!r)return;fora=filaPrioridade([...r.a.ids,...r.b.ids]);titulo=nomeLado(r[lado])}
   else{const M=montarChegada();const t=+lado;fora=[...M.espera,...[0,1,2,3].filter(i=>i!==t).flatMap(i=>M.T[i])];titulo=TN(t)}
   const naoChegou=S.jogadores.filter(j=>!ch.includes(j.id)).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")).map(j=>j.id);
   const item=(x,lbl)=>`<li onclick="completarVaga('${ctx}','${x}')" style="cursor:pointer" data-n="${esc(normNome(P(x).nome))}">${avatar(P(x),"#999","av sm")}<div class="grow"><div class="name">${esc(P(x).nome)}</div><div class="meta">${P(x).pos}${lbl?" · "+lbl:""}</div></div><span class="pill g">colocar</span></li>`;
   const lblFora=x=>{if(modo==="rod"){const n=jogosDe(x);return n?`jogou ${n}x hoje`:"ainda não jogou"}const M=montarChegada();for(let i=0;i<4;i++)if(M.T[i].includes(x))return "está no "+TN(i);return "fora dos times"};
-  openSheet(`<h3>Completar ${esc(titulo)}</h3><div class="meta">Escolha quem entra nesta vaga.</div>
+  openSheet(`<h3>${gol?"Goleiro do "+esc(titulo):"Completar "+esc(titulo)}</h3><div class="meta">${gol?"Escolha quem vai para o gol.":"Escolha quem entra nesta vaga."}</div>
   <input placeholder="Buscar…" style="margin-top:8px" oninput="const q=normNome(this.value);document.querySelectorAll('#vagaL li').forEach(li=>li.style.display=li.dataset.n.includes(q)?'':'none')">
   <div id="vagaL" style="max-height:55vh;overflow:auto;margin-top:6px">
+  ${doTime.length?`<div class="meta" style="margin:8px 0 2px;font-weight:700;color:var(--ink)">Do próprio time (vai para o gol)</div><ul class="list">${doTime.map(x=>item(x,"já está no time")).join("")}</ul>`:""}
   ${fora.length?`<div class="meta" style="margin:8px 0 2px;font-weight:700;color:var(--ink)">${modo==="rod"?"Quem está de fora (ordem da fila)":"Quem já chegou"}</div><ul class="list">${fora.map(x=>item(x,lblFora(x))).join("")}</ul>`:""}
   ${naoChegou.length?`<div class="meta" style="margin:12px 0 2px;font-weight:700;color:var(--ink)">Do elenco, ainda não marcados como chegada</div><ul class="list">${naoChegou.map(x=>item(x,"marca chegada agora")).join("")}</ul>`:""}
   </div>
   <div class="acts"><button class="btn sec" onclick="closeSheet()">Cancelar</button></div>`);
 }
 function completarVaga(ctx,x){
-  const [modo,lado]=ctx.split(":");
+  const [modo,lado,gol]=ctx.split(":");
+  if(gol){S.jogo.gk=S.jogo.gk||{};S.jogo.gk[modo==="rod"?"r"+rodAtual().n+lado:"t"+lado]=x;
+    const noTime=modo==="rod"?rodAtual()[lado].ids.includes(x):(S.times[+lado]||[]).includes(x);
+    if(noTime){closeSheet();commit();toast(P(x).nome+" vai para o gol");return}}
   S.jogo.chegada=S.jogo.chegada||[];S.jogo.hora=S.jogo.hora||{};
   if(!S.jogo.chegada.includes(x)){S.jogo.chegada.push(x);S.jogo.hora[x]=Date.now();if(S.jogo.status[x]!=="sim")setPSilent(x)}
   if(modo==="rod"){const r=rodAtual();const o=lado==="a"?"b":"a";r[o].ids=r[o].ids.filter(i=>i!==x);if(!r[lado].ids.includes(x))r[lado].ids.push(x)}
