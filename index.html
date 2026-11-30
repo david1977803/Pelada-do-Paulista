@@ -90,11 +90,12 @@ pre.share{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line)
 .vs{position:absolute;left:6px;top:50%;transform:translateY(-50%);background:rgba(0,0,0,.45);color:#fff;font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;pointer-events:none}
 .pl{touch-action:manipulation;user-select:none;-webkit-user-select:none;position:absolute;transform:translate(-50%,-30%);width:22%;display:flex;flex-direction:column;align-items:center;cursor:pointer}
 .av{width:42px;height:42px;border-radius:50%;border:3px solid #333;background:#f4f4f5;color:#1f2937;display:grid;place-items:center;font-weight:800;font-size:15px;object-fit:cover;box-shadow:0 2px 6px rgba(0,0,0,.35)}
-.av.livre{background:rgba(255,255,255,.12);border:2px dashed rgba(255,255,255,.6);box-shadow:none}
+.av.livre{background:rgba(255,255,255,.12);border:2px dashed rgba(255,255,255,.6);box-shadow:none;color:rgba(255,255,255,.85);font-size:22px;font-weight:400}
+body.ro .av.livre{font-size:0}
 .av.sm{width:34px;height:34px;font-size:12px;border-width:2px;flex:none}
 .av.big{width:72px;height:72px;font-size:24px}
 .pn{color:#fff;font-weight:800;font-size:12px;margin-top:2px;text-shadow:0 1px 3px rgba(0,0,0,.7);text-align:center;line-height:1.1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pn.red{color:#ff3b3b}
+.pn.red{color:#fff}
 .pempty{position:absolute;left:10%;right:10%;transform:translateY(-50%);text-align:center;color:#fff;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.6)}
 .legend{display:flex;gap:14px;justify-content:center;font-size:12px;color:var(--mut);margin-top:4px;flex-wrap:wrap}
 .lg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;border:1px solid var(--line);vertical-align:-1px}
@@ -103,6 +104,15 @@ body.ro main button.btn:not(.keep),body.ro main .seg,body.ro .adm,body.ro .admon
 body.ro main .chk{pointer-events:none}
 .banner{background:var(--ambl);color:var(--amb);border-radius:var(--r);padding:12px;margin-bottom:12px;font-size:14px}
 .hbtn{border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.12);color:#fff;border-radius:99px;padding:5px 11px;font:600 12px system-ui;cursor:pointer}
+.avw{position:relative}
+.ord{position:absolute;top:-4px;left:-6px;background:#111;color:#fff;font:800 10px/1 system-ui;min-width:17px;height:17px;border-radius:9px;display:grid;place-items:center;padding:0 3px;border:2px solid #fff}
+.chips{display:flex;gap:6px;overflow:auto;padding:2px 0 8px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:6px 12px;font:600 13px system-ui;color:var(--ink);white-space:nowrap;cursor:pointer}
+.chip.on{background:var(--g);color:#fff;border-color:var(--g)}
+.tlbl{font:900 18px system-ui;color:#dc2626;margin:6px 2px}
+.tlbl small{display:block;font-size:11px;font-weight:600;color:var(--mut)}
+.mini[disabled]{opacity:.3}
+body.ro .mini.adm{display:none}
 </style>
 </head>
 <body>
@@ -397,10 +407,10 @@ function syncTimesChegada(){const M=montarChegada();const T=M.T.slice();while(T.
 let busca="";
 function limparTimes(){
   confirmar("Tirar todos os jogadores dos times e zerar a ordem de chegada? O cadastro do Elenco e a lista de quem jogou o jogo anterior continuam iguais.",()=>{
-    S.jogo.chegada=[];S.jogo.fixo=null;S.jogo.ordemResto=null;S.jogo.status={};S.jogo.ordem=[];S.times=[];
+    S.jogo.chegada=[];S.jogo.fixo=null;S.jogo.ordemResto=null;S.jogo.status={};S.jogo.ordem=[];S.times=[];S.jogo.rodadas=[];S.jogo.hora={};S.jogo.gk={};campoRod=null;
     syncTimesChegada();commit();toast("Times limpos")},"Limpar tudo");
 }
-function chegou(id){S.jogo.chegada=S.jogo.chegada||[];if(!S.jogo.chegada.includes(id))S.jogo.chegada.push(id);if(S.jogo.status[id]!=="sim")setPSilent(id);busca="";syncTimesChegada();commit()}
+function chegou(id){S.jogo.chegada=S.jogo.chegada||[];S.jogo.hora=S.jogo.hora||{};if(!S.jogo.chegada.includes(id))S.jogo.hora[id]=Date.now();if(!S.jogo.chegada.includes(id))S.jogo.chegada.push(id);if(S.jogo.status[id]!=="sim")setPSilent(id);busca="";syncTimesChegada();commit()}
 function setPSilent(id){S.jogo.status[id]="sim";S.jogo.ordem=S.jogo.ordem.filter(x=>x!==id);S.jogo.ordem.push(id)}
 function saiu(id){S.jogo.chegada=(S.jogo.chegada||[]).filter(x=>x!==id);if(S.jogo.ordemResto)S.jogo.ordemResto=S.jogo.ordemResto.filter(x=>x!==id);if(S.jogo.fixo)S.jogo.fixo=S.jogo.fixo.map(t=>t.filter(x=>x!==id));syncTimesChegada();commit()}
 function travar(){const M=montarChegada();if(S.jogo.fixo){S.jogo.fixo=null;S.jogo.ordemResto=null;toast("Times destravados: voltam a seguir a ordem de chegada")}else{S.jogo.fixo=[M.T[0].slice(),M.T[1].slice()];toast("Times 1 e 2 travados")}syncTimesChegada();commit()}
@@ -430,9 +440,11 @@ function vChegada(){
   const fixo=!!S.jogo.fixo;
   h+=`<div class="card"><div class="row"><div class="grow"><b>Times 1 e 2 ${fixo?"travados 🔒":"em formação"}</b><div class="meta">${fixo?"Quem chegar agora vai para os times 3 e 4. Trocas feitas no Campo ficam mantidas.":"Mudam conforme a turma do jogo anterior vai chegando. Trave quando for começar."}</div></div><button class="btn ${fixo?"sec":""}" onclick="travar()">${fixo?"Destravar":"Travar"}</button></div>
     ${M.ch.length?`<button class="btn danger full" style="margin-top:10px" onclick="limparTimes()">Limpar todos os jogadores dos times</button>`:""}</div>`;
+  {const R=rods();
+   h+=`<div class="card"><h2>Jogos do dia<span class="r">${R.length?R.length+"º jogo em andamento":""}</span></h2>${R.length?`<ul class="list">${R.map(r=>`<li onclick="campoRod=${R.indexOf(r)};go('campo')" style="cursor:pointer"><span class="rank">${r.n}º</span><div class="grow"><div class="name">${esc(nomeLado(r.a))} x ${esc(nomeLado(r.b))}</div><div class="meta">${r.venc?"🏆 venceu "+esc(r[r.venc].nome):"em andamento"} · ${hhmm(r.ini)}</div></div></li>`).join("")}</ul>`:`<div class="meta">O 1º jogo é Time 1 x Time 2. Quem vencer fica e enfrenta o próximo time da fila.</div>${M.T[0].length&&M.T[1].length?`<button class="btn full" style="margin-top:8px" onclick="iniciarJogos()">▶ Iniciar 1º jogo (Time 1 x Time 2)</button>`:""}`}</div>`;}
   h+=M.T.map((t,i)=>teamCard(t,i,M,TN(i))).join("");
   if(M.espera.length)h+=`<div class="card"><h2>Próximos (fora dos 4 times)</h2><ul class="list">${M.espera.map((id,i)=>`<li><span class="rank">${i+1}</span><div class="grow name">${esc(P(id).nome)}</div></li>`).join("")}</ul></div>`;
-  if(M.ch.length)h+=`<div class="card"><h2>Ordem de chegada</h2><ul class="list">${M.ch.map((id,i)=>`<li><span class="rank">${i+1}</span><div class="grow"><div class="name">${esc(P(id).nome)}</div><div class="meta">${P(id).pos}</div></div>${M.ant.has(id)?`<span class="pill g">anterior</span>`:""}<button class="btn ghost" onclick="saiu('${id}')">desfazer</button></li>`).join("")}</ul></div>`;
+  if(M.ch.length)h+=`<div class="card"><h2>Lista de chegada<span class="r">${M.ch.length} jogadores</span></h2><div class="meta">Use ▲▼ para corrigir a ordem.</div><ul class="list">${M.ch.map((id,i)=>`<li><span class="rank">${i+1}</span><div class="grow"><div class="name">${esc(P(id).nome)}</div><div class="meta">🕒 ${hhmm((S.jogo.hora||{})[id])} · ${P(id).pos}</div></div>${M.ant.has(id)?`<span class="pill g">anterior</span>`:""}<button class="mini adm" ${i===0?"disabled":""} onclick="moverChegada('${id}',-1)">▲</button><button class="mini adm" ${i===M.ch.length-1?"disabled":""} onclick="moverChegada('${id}',1)">▼</button><button class="btn ghost" onclick="saiu('${id}')">✕</button></li>`).join("")}</ul></div>`;
   h+=`<div class="card"><div class="meta">Futebol de campo: 11 por time (goleiro + 10 de linha, esquema 4-4-2).</div>
     <button class="btn full keep" style="margin-top:10px" onclick="shareTimes()">Compartilhar times</button></div>`;
   return h;
@@ -504,8 +516,8 @@ function prefs(linha,k,i){
   return[AT,MC,"Linha",VO,LE,LD,ZG];
 }
 // distribui o time na metade de baixo do campo (y 70-140); o adversário é espelhado
-function escalar(ids){
-  ids=ids.filter(P);const gk=ids.find(id=>P(id).pos==="Goleiro");
+function escalar(ids,gkId){
+  ids=ids.filter(P);const gk=gkId&&ids.includes(gkId)?gkId:ids.find(id=>P(id).pos==="Goleiro");
   const lin=ids.filter(id=>id!==gk);const n=lin.length;
   let f=[4,4,2];if(n>10){f=[4,4+(n-10)-Math.floor((n-10)/2),2+Math.floor((n-10)/2)]}
   const Y={d:112,m:96,a:81};const slots=[];
@@ -529,6 +541,8 @@ const PITCH=`<svg class="pitch" viewBox="0 0 100 140" preserveAspectRatio="none"
   </g><circle cx="50" cy="70" r=".8" fill="#fff"/></svg>`;
 function vCampo(){
   const ch=(S.config.modoTimes||"chegada")==="chegada";
+  if(ch&&rods().length)return vRodada();
+  const chg=S.jogo.chegada||[];
   const nT=ch?4:Math.max(S.times.length,2);
   if(campoTime>=nT)campoTime=0;
   // 1º x 2º e 3º x 4º: o time de número ímpar fica embaixo
@@ -537,19 +551,20 @@ function vCampo(){
   const btn=i=>i<nT?`<button class="tsel ${i===baixo||i===cima?"on":""}" style="--c:${TEAM_COLORS[i][1]}" onclick="campoTime=${i};render()">${i+1}º TIME <span class="tcor" style="color:${TXT_COR[TEAM_COLORS[i][1]]}">(${TEAM_COLORS[i][0].toUpperCase()})</span><small>${(S.times[i]||[]).filter(P).length} jogadores</small></button>`:`<span></span>`;
   const draw=(t,topo)=>{const ids=(S.times[t]||[]).filter(P);
     const cor=TEAM_COLORS[t][1];
-    return escalar(ids).map(p=>{const x=topo?100-p.x:p.x,y=topo?140-p.y:p.y;const st=`left:${x}%;top:${y/1.4}%`;
-      if(p.livre)return `<div class="pl" style="${st}"><div class="av livre"></div></div>`;
-      if(p.vazio)return `<div class="pl" style="${st}"><div class="av" style="border-color:${cor};opacity:.6">?</div><div class="pn">GOLEIRO</div></div>`;
+    return escalar(ids,(S.jogo.gk||{})["t"+t]).map(p=>{const x=topo?100-p.x:p.x,y=topo?140-p.y:p.y;const st=`left:${x}%;top:${y/1.4}%`;
+      if(p.livre)return `<div class="pl" style="${st}" onclick="vagaLivre('t:${t}')"><div class="av livre">+</div></div>`;
+      if(p.vazio)return `<div class="pl" style="${st}" onclick="escolherGoleiro('t${t}',S.times[${t}]||[])"><div class="av" style="border-color:${cor};opacity:.7">🧤</div><div class="pn">GOLEIRO?</div></div>`;
       const j=P(p.id);const red=ch&&t<2&&!ant.has(p.id);
-      return `<div class="pl" style="${st}" onclick="tapJog('${p.id}',${t})">${avatar(j,cor)}<div class="pn ${red?"red":""}">${esc(j.nome)}</div></div>`}).join("")};
+      return `<div class="pl" style="${st}" onclick="tapJog('${p.id}',${t})">${avOrd(j,red?"#ef4444":cor,chg.indexOf(p.id))}<div class="pn">${esc(j.nome)}</div></div>`}).join("")};
   return `<div class="campo">
     <div class="tsrow">${btn(1)}${btn(3)}</div>
     <div class="pitchWrap">${PITCH}${cima<nT?draw(cima,true):""}${draw(baixo,false)}
       <div class="vs"><i style="background:${TEAM_COLORS[baixo][1]}"></i>x<i style="background:${TEAM_COLORS[cima][1]}"></i></div></div>
     <div class="tsrow">${btn(0)}${btn(2)}</div>
+    ${ch&&(S.times[0]||[]).length&&(S.times[1]||[]).length?`<button class="btn full" style="margin:6px 0" onclick="iniciarJogos()">▶ Iniciar 1º jogo (Time 1 x Time 2)</button>`:""}
     ${ch?`<button class="btn danger full" style="margin:6px 0" onclick="limparTimes()">Limpar todos os jogadores dos times</button>`:""}
-    ${ch?`<div class="legend"><span class="lg"><i style="background:#fff"></i>jogou o anterior</span><span class="lg"><i style="background:#ef4444"></i>completou (não jogou o anterior)</span></div>`:""}
-    <div class="note" style="text-align:center">Toque em um time para ver o confronto (1º x 2º ou 3º x 4º). <b>Dois toques no jogador</b> para substituir, trocar de time ou retirar; um toque mostra os detalhes.</div></div>`;
+    ${ch?`<div class="legend"><span class="lg"><i style="background:#fff"></i>jogou o anterior</span><span class="lg"><i style="background:none;border:3px solid #ef4444"></i>contorno vermelho = completou (não jogou o anterior)</span></div>`:""}
+    <div class="note" style="text-align:center">Toque em um time para ver o confronto (1º x 2º ou 3º x 4º). <b>Dois toques no jogador</b> para substituir, trocar de time, retirar ou colocar no gol. O número na foto é a ordem de chegada.</div></div>`;
 }
 function infoJog(id){const j=P(id);const ant=(S.anterior||[]).includes(id);const pos=(S.jogo.chegada||[]).indexOf(id);
   openSheet(`<div class="row">${avatar(j,TEAM_COLORS[campoTime][1],"av big")}<div class="grow"><h3 style="margin:0">${esc(j.nome)}</h3><div class="meta">${j.pos} · ${j.tipo}</div><div class="stars">${stars(j.nivel)}</div></div></div>
@@ -558,8 +573,8 @@ function infoJog(id){const j=P(id);const ant=(S.anterior||[]).includes(id);const
 // ---------- Substituições (dois toques no jogador) ----------
 let _tap={id:null,t:0,timer:null};
 function tapJog(id,t){
-  campoTime=t;const now=Date.now();
-  if(_tap.id===id&&now-_tap.t<400){clearTimeout(_tap.timer);_tap={id:null,t:0,timer:null};substituir(id);return}
+  if(t!=='rod')campoTime=t;const now=Date.now();
+  if(_tap.id===id&&now-_tap.t<400){clearTimeout(_tap.timer);_tap={id:null,t:0,timer:null};if(t==='rod'){if(RO())infoJog(id);else substituirRod(id)}else substituir(id);return}
   clearTimeout(_tap.timer);_tap={id,t:now,timer:setTimeout(()=>{_tap.id=null;infoJog(id)},400)};
 }
 function ondeEsta(id,M){for(let i=0;i<4;i++)if(M.T[i].includes(id))return i;return M.espera.includes(id)?4:-1}
@@ -600,12 +615,164 @@ function substituir(id){
   ${sec("Substituir por jogador de outro time",outros,lblT)}
   ${sec("Substituir por quem está fora dos times",M.espera.filter(x=>x!==id))}
   </div>
+  ${w<4?`<button class="btn sec full" style="margin-top:10px" onclick="porNoGol('t${w}','${id}')">🧤 Colocar ${esc(j.nome)} no gol</button>`:""}
   <div class="acts" style="flex-wrap:wrap">${prox?`<button class="btn sec" style="flex-basis:100%" onclick="retirar('${id}',true)">Retirar e entrar ${esc(P(prox).nome)} (próximo da fila)</button>`:""}
   <button class="btn sec" onclick="closeSheet()">Cancelar</button><button class="btn danger" onclick="retirar('${id}',false)">Retirar do jogo</button></div>
   <div class="note">As trocas travam os times 1 e 2 (para não serem refeitos sozinhos). Para voltar à ordem de chegada, use "Destravar" na aba Times.</div>`);
 }
 // reduz a foto para 96x96 (fica leve para salvar)
 function lerFoto(file){return new Promise((ok,err)=>{const img=new Image();const u=URL.createObjectURL(file);img.onload=()=>{const c=document.createElement("canvas");c.width=c.height=96;const s=Math.min(img.width,img.height);c.getContext("2d").drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,96,96);URL.revokeObjectURL(u);ok(c.toDataURL("image/jpeg",.72))};img.onerror=err;img.src=u})}
+
+// ---------- Jogos do dia (rodízio) ----------
+// Regras: 1º jogo = Time 1 x Time 2. Quem vence fica; o desafiante é montado pela fila:
+// primeiro quem jogou menos vezes no dia, depois quem está há mais tempo sem jogar, e por fim a ordem de chegada.
+// Assim o 2º jogo completa com o time que perdeu (por ordem de chegada), quem completou um jogo não completa o seguinte,
+// e só quando todos jogaram o primeiro da lista volta.
+const rods=()=>S.jogo.rodadas||(S.jogo.rodadas=[]);
+const rodAtual=()=>{const r=rods();return r[r.length-1]||null};
+let campoRod=null; // índice da rodada exibida no campo (null = atual)
+function jogosDe(id){return rods().filter(r=>r.a.ids.includes(id)||r.b.ids.includes(id)).length}
+function ultimoDe(id){let u=-1;rods().forEach((r,i)=>{if(r.a.ids.includes(id)||r.b.ids.includes(id))u=i});return u}
+function filaPrioridade(excl){
+  const ch=(S.jogo.chegada||[]).filter(P);const ex=new Set(excl);
+  return ch.filter(id=>!ex.has(id)).map(id=>({id,j:jogosDe(id),u:ultimoDe(id),c:ch.indexOf(id)}))
+    .sort((a,b)=>a.j-b.j||a.u-b.u||a.c-b.c).map(x=>x.id);
+}
+function desafiante(excl){
+  const N=11;const f=filaPrioridade(excl);
+  const gk=f.find(id=>P(id).pos==="Goleiro");
+  const lin=f.filter(id=>id!==gk&&P(id).pos!=="Goleiro");
+  const outrosGk=f.filter(id=>id!==gk&&P(id).pos==="Goleiro");
+  // goleiros extras só entram na linha se faltar gente
+  const linha=[...lin,...outrosGk].sort((a,b)=>f.indexOf(a)-f.indexOf(b));
+  const pegaLinha=lin.length>=N-(gk?1:0)?lin.slice(0,N-(gk?1:0)):linha.slice(0,N-(gk?1:0));
+  return [...(gk?[gk]:[]),...pegaLinha];
+}
+function iniciarJogos(){
+  const M=montarChegada();if(!M.T[0].length||!M.T[1].length){toast("Monte os times 1 e 2 primeiro");return}
+  S.jogo.fixo=[M.T[0].slice(),M.T[1].slice()];S.jogo.gk=S.jogo.gk||{};
+  if(S.jogo.gk.t0)S.jogo.gk.r1a=S.jogo.gk.t0;if(S.jogo.gk.t1)S.jogo.gk.r1b=S.jogo.gk.t1;
+  S.jogo.rodadas=[{n:1,a:{ids:M.T[0].slice(),cor:0,nome:"Time 1"},b:{ids:M.T[1].slice(),cor:1,nome:"Time 2"},venc:null,ini:Date.now()}];
+  campoRod=null;tab="campo";commit();toast("1º jogo começou!");
+}
+function vencedor(lado){
+  const r=rodAtual();if(!r||r.venc)return;
+  r.venc=lado;r.fim=Date.now();const W=r[lado];
+  const chal=desafiante(W.ids);const n=r.n+1;S.jogo.gk=S.jogo.gk||{};
+  const gW=S.jogo.gk["r"+r.n+lado];if(gW&&W.ids.includes(gW))S.jogo.gk["r"+n+"a"]=gW;
+  rods().push({n,a:{ids:W.ids.slice(),cor:W.cor,nome:W.nome},b:{ids:chal,cor:1-W.cor,nome:"Time "+(r.n+2)},venc:null,ini:Date.now()});
+  campoRod=null;commit();toast(`${W.nome} venceu · ${n}º jogo: ${W.nome} x Time ${r.n+2}`);
+}
+function desfazerResultado(){
+  const R=rods();const r=rodAtual();if(!r)return;
+  confirmar(R.length>1?"Desfazer o resultado do "+(R.length-1)+"º jogo? O "+R.length+"º jogo será apagado.":"Voltar para antes do 1º jogo?",()=>{
+    if(R.length>1){R.pop();const p=rodAtual();p.venc=null;delete p.fim}else S.jogo.rodadas=[];
+    campoRod=null;commit()},"Desfazer");
+}
+const nomeLado=s=>`${s.nome} (${TEAM_COLORS[s.cor][0]})`;
+function ladoDe(r,id){return r.a.ids.includes(id)?"a":r.b.ids.includes(id)?"b":null}
+// ---------- Goleiro ----------
+function porNoGol(chave,id){S.jogo.gk=S.jogo.gk||{};S.jogo.gk[chave]=id;closeSheet();commit();toast(P(id).nome+" vai para o gol")}
+function escolherGoleiro(chave,ids){
+  if(RO())return;
+  ids=ids.filter(P);if(!ids.length){toast("Time sem jogadores");return}
+  openSheet(`<h3>Quem vai para o gol?</h3><ul class="list" style="max-height:55vh;overflow:auto">${ids.map(x=>`<li onclick="porNoGol('${chave}','${x}')" style="cursor:pointer">${avatar(P(x),"#999","av sm")}<div class="grow"><div class="name">${esc(P(x).nome)}</div><div class="meta">${P(x).pos}</div></div><span class="pill g">no gol</span></li>`).join("")}</ul>
+  <div class="acts"><button class="btn sec" onclick="closeSheet()">Cancelar</button></div>`);
+}
+// ---------- Substituição dentro de um jogo do rodízio ----------
+function trocarRod(a,b){
+  const r=rodAtual();const la=ladoDe(r,a),lb=ladoDe(r,b);if(!la)return;
+  const A=r[la].ids;
+  if(lb&&lb!==la){const B=r[lb].ids;A[A.indexOf(a)]=b;B[B.indexOf(b)]=a}
+  else if(!lb){A[A.indexOf(a)]=b}
+  closeSheet();commit();toast(P(a).nome+" ⇄ "+P(b).nome);
+}
+function retirarRod(id,comProx){
+  const r=rodAtual();const l=ladoDe(r,id);if(!l)return;const A=r[l].ids;
+  const banco=filaPrioridade([...r.a.ids,...r.b.ids]);let entrou=null;
+  if(comProx&&banco[0]){entrou=banco[0];A[A.indexOf(id)]=entrou}else A.splice(A.indexOf(id),1);
+  S.jogo.chegada=S.jogo.chegada.filter(x=>x!==id);
+  closeSheet();commit();toast(P(id).nome+" saiu"+(entrou?" · entrou "+P(entrou).nome:""));
+}
+function substituirRod(id){
+  const r=rodAtual();const l=ladoDe(r,id);if(!l)return;const o=l==="a"?"b":"a";
+  const j=P(id);const cor=TEAM_COLORS[r[l].cor][1];
+  const banco=filaPrioridade([...r.a.ids,...r.b.ids]);
+  const item=(x,lbl)=>`<li onclick="trocarRod('${id}','${x}')" style="cursor:pointer">${avatar(P(x),"#999","av sm")}<div class="grow"><div class="name">${esc(P(x).nome)}</div><div class="meta">${P(x).pos}${lbl?" · "+lbl:""}</div></div><span class="pill g">trocar</span></li>`;
+  const sec=(tit,ids,lbl)=>ids.length?`<div class="meta" style="margin:12px 0 2px;font-weight:700;color:var(--ink)">${tit}</div><ul class="list">${ids.map(x=>item(x,lbl&&lbl(x))).join("")}</ul>`:"";
+  openSheet(`<div class="row">${avatar(j,cor,"av big")}<div class="grow"><h3 style="margin:0">${esc(j.nome)}</h3><div class="meta">${j.pos} · ${nomeLado(r[l])} · ${r.n}º jogo</div></div></div>
+  <button class="btn sec full" style="margin-top:10px" onclick="porNoGol('r${r.n}${l}','${id}')">🧤 Colocar ${esc(j.nome)} no gol</button>
+  <div style="max-height:50vh;overflow:auto;margin-top:6px">
+  ${sec("Trocar com jogador do "+nomeLado(r[o]),r[o].ids.filter(P))}
+  ${sec("Substituir por quem está de fora",banco,x=>{const n=jogosDe(x);return n?`jogou ${n}x hoje`:"ainda não jogou"})}
+  </div>
+  <div class="acts" style="flex-wrap:wrap">${banco[0]?`<button class="btn sec" style="flex-basis:100%" onclick="retirarRod('${id}',true)">Retirar e entrar ${esc(P(banco[0]).nome)} (próximo da fila)</button>`:""}
+  <button class="btn sec" onclick="closeSheet()">Cancelar</button><button class="btn danger" onclick="retirarRod('${id}',false)">Retirar do jogo</button></div>`);
+}
+// ---------- Campo no modo rodízio ----------
+function vRodada(){
+  const R=rods();const idx=campoRod==null||campoRod>=R.length?R.length-1:campoRod;const r=R[idx];const atual=idx===R.length-1;
+  const ch=S.jogo.chegada||[];
+  const antesDe=new Set();R.slice(0,idx).forEach(x=>[...x.a.ids,...x.b.ids].forEach(i=>antesDe.add(i)));
+  const draw=(side,topo)=>{const s=r[side];const cor=TEAM_COLORS[s.cor][1];const chave="r"+r.n+side;
+    return escalar(s.ids,(S.jogo.gk||{})[chave]).map(p=>{const x=topo?100-p.x:p.x,y=topo?140-p.y:p.y;const st=`left:${x}%;top:${y/1.4}%`;
+      if(p.livre)return `<div class="pl" style="${st}" ${atual?`onclick="vagaLivre('rod:${side}')"`:""}><div class="av livre">${atual?"+":""}</div></div>`;
+      if(p.vazio)return `<div class="pl" style="${st}" ${atual?`onclick="escolherGoleiro('${chave}',rodAtual().${side}.ids)"`:""}><div class="av" style="border-color:${cor};opacity:.7">🧤</div><div class="pn">GOLEIRO?</div></div>`;
+      const j=P(p.id);const red=side==="b"&&r.n>1&&antesDe.has(p.id);
+      return `<div class="pl" style="${st}" onclick="${atual?`tapJog('${p.id}','rod')`:`infoJog('${p.id}')`}">${avOrd(j,red?"#ef4444":cor,ch.indexOf(p.id))}<div class="pn">${esc(j.nome)}</div></div>`}).join("")};
+  const lbl=s=>`<div class="tlbl"><b>${esc(s.nome).toUpperCase()}</b> <span class="tcor" style="color:${TXT_COR[TEAM_COLORS[s.cor][1]]}">(${TEAM_COLORS[s.cor][0].toUpperCase()})</span><small>${s.ids.filter(P).length} jogadores</small></div>`;
+  const banco=atual?filaPrioridade([...r.a.ids,...r.b.ids]):[];
+  return `<div class="campo">
+    <div class="chips">${R.map((x,i)=>`<button class="chip ${i===idx?"on":""}" onclick="campoRod=${i};render()">${x.n}º jogo${x.venc?" ✓":""}</button>`).join("")}</div>
+    ${lbl(r.b)}
+    <div class="pitchWrap">${PITCH}${draw("b",true)}${draw("a",false)}
+      <div class="vs"><i style="background:${TEAM_COLORS[r.a.cor][1]}"></i>x<i style="background:${TEAM_COLORS[r.b.cor][1]}"></i></div></div>
+    ${lbl(r.a)}
+    ${r.venc?`<div class="banner" style="background:var(--gl);color:var(--g);margin-top:8px">🏆 ${r.n}º jogo: venceu <b>${esc(nomeLado(r[r.venc]))}</b></div>`:""}
+    ${atual&&!r.venc?`<div class="card adm" style="margin-top:8px"><h2>Quem venceu o ${r.n}º jogo?</h2>
+      <div class="row"><button class="btn grow" style="background:${TEAM_COLORS[r.a.cor][1]}" onclick="vencedor('a')">${esc(nomeLado(r.a))}</button><button class="btn grow" style="background:${TEAM_COLORS[r.b.cor][1]}" onclick="vencedor('b')">${esc(nomeLado(r.b))}</button></div>
+      <div class="note">Empate? Toque no time que continua em campo.</div></div>`:""}
+    ${atual?`<div class="card"><h2>Próximos a entrar<span class="r">${banco.length} de fora</span></h2>${banco.length?`<ul class="list">${banco.slice(0,14).map((x,i)=>`<li><span class="rank">${i+1}</span><div class="grow"><div class="name">${esc(P(x).nome)}</div><div class="meta">${P(x).pos} · chegou em ${ch.indexOf(x)+1}º</div></div><span class="pill ${jogosDe(x)?"":"g"}">${jogosDe(x)?"jogou "+jogosDe(x)+"x":"não jogou"}</span></li>`).join("")}</ul>`:`<div class="empty">Ninguém de fora.</div>`}
+      <div class="note">Ordem do próximo desafiante: quem jogou menos hoje, depois quem está há mais tempo parado e, por fim, a ordem de chegada.</div></div>`:""}
+    <button class="btn sec full adm" style="margin:6px 0" onclick="desfazerResultado()">↶ Desfazer último resultado</button>
+    <button class="btn danger full" style="margin:6px 0" onclick="limparTimes()">Limpar todos os jogadores dos times</button>
+    <div class="legend"><span class="lg"><i style="background:none;border:3px solid #ef4444"></i>contorno vermelho = completando (já jogou hoje)</span><span class="lg"><b style="font-size:11px">nº</b> = ordem de chegada</span></div>
+    <div class="note" style="text-align:center"><b>Dois toques no jogador</b> para trocar, substituir, retirar ou colocar no gol. Toque no "GOLEIRO?" para escolher quem vai para o gol e numa <b>vaga vazia (+)</b> para colocar um jogador.</div></div>`;
+}
+function avOrd(j,cor,i){return `<div class="avw">${avatar(j,cor)}${i>=0?`<span class="ord">${i+1}</span>`:""}</div>`}
+// ---------- Ordem de chegada manual ----------
+function moverChegada(id,d){const c=S.jogo.chegada;const i=c.indexOf(id),k=i+d;if(i<0||k<0||k>=c.length)return;[c[i],c[k]]=[c[k],c[i]];syncTimesChegada();commit()}
+const hhmm=t=>t?new Date(t).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"--:--";
+
+// ---------- Vaga vazia: escolher jogador para completar ----------
+function vagaLivre(ctx){
+  if(RO())return;
+  const [modo,lado]=ctx.split(":");const ch=S.jogo.chegada||[];
+  let fora=[],titulo="";
+  if(modo==="rod"){const r=rodAtual();if(!r)return;fora=filaPrioridade([...r.a.ids,...r.b.ids]);titulo=nomeLado(r[lado])}
+  else{const M=montarChegada();const t=+lado;fora=[...M.espera,...[0,1,2,3].filter(i=>i!==t).flatMap(i=>M.T[i])];titulo=TN(t)}
+  const naoChegou=S.jogadores.filter(j=>!ch.includes(j.id)).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")).map(j=>j.id);
+  const item=(x,lbl)=>`<li onclick="completarVaga('${ctx}','${x}')" style="cursor:pointer" data-n="${esc(normNome(P(x).nome))}">${avatar(P(x),"#999","av sm")}<div class="grow"><div class="name">${esc(P(x).nome)}</div><div class="meta">${P(x).pos}${lbl?" · "+lbl:""}</div></div><span class="pill g">colocar</span></li>`;
+  const lblFora=x=>{if(modo==="rod"){const n=jogosDe(x);return n?`jogou ${n}x hoje`:"ainda não jogou"}const M=montarChegada();for(let i=0;i<4;i++)if(M.T[i].includes(x))return "está no "+TN(i);return "fora dos times"};
+  openSheet(`<h3>Completar ${esc(titulo)}</h3><div class="meta">Escolha quem entra nesta vaga.</div>
+  <input placeholder="Buscar…" style="margin-top:8px" oninput="const q=normNome(this.value);document.querySelectorAll('#vagaL li').forEach(li=>li.style.display=li.dataset.n.includes(q)?'':'none')">
+  <div id="vagaL" style="max-height:55vh;overflow:auto;margin-top:6px">
+  ${fora.length?`<div class="meta" style="margin:8px 0 2px;font-weight:700;color:var(--ink)">${modo==="rod"?"Quem está de fora (ordem da fila)":"Quem já chegou"}</div><ul class="list">${fora.map(x=>item(x,lblFora(x))).join("")}</ul>`:""}
+  ${naoChegou.length?`<div class="meta" style="margin:12px 0 2px;font-weight:700;color:var(--ink)">Do elenco, ainda não marcados como chegada</div><ul class="list">${naoChegou.map(x=>item(x,"marca chegada agora")).join("")}</ul>`:""}
+  </div>
+  <div class="acts"><button class="btn sec" onclick="closeSheet()">Cancelar</button></div>`);
+}
+function completarVaga(ctx,x){
+  const [modo,lado]=ctx.split(":");
+  S.jogo.chegada=S.jogo.chegada||[];S.jogo.hora=S.jogo.hora||{};
+  if(!S.jogo.chegada.includes(x)){S.jogo.chegada.push(x);S.jogo.hora[x]=Date.now();if(S.jogo.status[x]!=="sim")setPSilent(x)}
+  if(modo==="rod"){const r=rodAtual();const o=lado==="a"?"b":"a";r[o].ids=r[o].ids.filter(i=>i!==x);if(!r[lado].ids.includes(x))r[lado].ids.push(x)}
+  else{const t=+lado;const M=montarChegada();garantirManual(M);
+    S.jogo.fixo=S.jogo.fixo.map(a=>a.filter(i=>i!==x));S.jogo.ordemResto=S.jogo.ordemResto.filter(i=>i!==x);
+    if(t<2)S.jogo.fixo[t].push(x);
+    else{const N=M.N;const base=(t-2)*N;const tam=M.T[t].filter(i=>i!==x).length;S.jogo.ordemResto.splice(Math.min(base+tam,S.jogo.ordemResto.length),0,x)}}
+  closeSheet();syncTimesChegada();commit();toast(P(x).nome+" entrou");
+}
 
 // ---------- Placar ----------
 function vPlacar(){
