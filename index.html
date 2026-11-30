@@ -564,7 +564,7 @@ function vCampo(){
       if(p.livre)return `<div class="pl" style="${st}" onclick="vagaLivre('t:${t}')"><div class="av livre">+</div></div>`;
       if(p.vazio)return `<div class="pl" style="${st}" onclick="vagaLivre('t:${t}:gol')"><div class="av livre">+</div></div>`;
       const j=P(p.id);const red=ch&&t<2&&!ant.has(p.id);
-      return `<div class="pl" style="${st}" onclick="tapJog('${p.id}',${t})">${avOrd(j,red?"#ef4444":cor,chg.indexOf(p.id))}<div class="pn">${esc(j.nome)}</div></div>`}).join("")};
+      return `<div class="pl" style="${st}" onclick="tapJog('${p.id}',${t})">${avOrd(j,cor,chg.indexOf(p.id))}<div class="pn">${esc(j.nome)}</div></div>`}).join("")};
   return `<div class="campo">${vCrono()}
     <div class="tsrow">${btn(1)}${btn(3)}</div>
     <div class="pitchWrap">${PITCH}${cima<nT?draw(cima,true):""}${draw(baixo,false)}
@@ -572,7 +572,6 @@ function vCampo(){
     <div class="tsrow">${btn(0)}${btn(2)}</div>
     ${ch&&(S.times[0]||[]).length&&(S.times[1]||[]).length?`<button class="btn full" style="margin:6px 0" onclick="iniciarJogos()">▶ Iniciar 1º jogo (Time 1 x Time 2)</button>`:""}
     ${ch?`<button class="btn danger full" style="margin:6px 0" onclick="limparTimes()">Limpar todos os jogadores dos times</button>`:""}
-    ${ch?`<div class="legend"><span class="lg"><i style="background:#fff"></i>jogou o anterior</span><span class="lg"><i style="background:none;border:3px solid #ef4444"></i>contorno vermelho = completou (não jogou o anterior)</span></div>`:""}
     <div class="note" style="text-align:center">Toque em um time para ver o confronto (1º x 2º ou 3º x 4º). <b>Dois toques no jogador</b> para substituir, trocar de time, retirar ou colocar no gol. O número na foto é a ordem de chegada.</div></div>`;
 }
 function infoJog(id){const j=P(id);const ant=(S.anterior||[]).includes(id);const pos=(S.jogo.chegada||[]).indexOf(id);
@@ -735,7 +734,7 @@ function vRodada(){
       if(p.livre)return `<div class="pl" style="${st}" ${atual?`onclick="vagaLivre('rod:${side}')"`:""}><div class="av livre">${atual?"+":""}</div></div>`;
       if(p.vazio)return `<div class="pl" style="${st}" ${atual?`onclick="vagaLivre('rod:${side}:gol')"`:""}><div class="av livre">${atual?"+":""}</div></div>`;
       const j=P(p.id);const red=side==="b"&&r.n>1&&antesDe.has(p.id);
-      return `<div class="pl" style="${st}" onclick="${atual?`tapJog('${p.id}','rod')`:`infoJog('${p.id}')`}">${avOrd(j,red?"#ef4444":cor,ch.indexOf(p.id))}<div class="pn">${esc(j.nome)}</div></div>`}).join("")};
+      return `<div class="pl" style="${st}" onclick="${atual?`tapJog('${p.id}','rod')`:`infoJog('${p.id}')`}">${avOrd(j,cor,ch.indexOf(p.id))}<div class="pn">${esc(j.nome)}</div></div>`}).join("")};
   const tb=(s,on,act,extra)=>`<button class="tsel ${on?"on":""}" style="--c:${TEAM_COLORS[s.cor][1]}" onclick="${act}">${esc(s.nome).toUpperCase()} <span class="tcor" style="color:${TXT_COR[TEAM_COLORS[s.cor][1]]}">(${TEAM_COLORS[s.cor][0].toUpperCase()})</span><small>${s.ids.filter(P).length} jogadores${extra||""}</small></button>`;
   const P3={nome:"Time "+nP,cor:(nP-1)%2,ids:prox[0]},P4={nome:"Time "+(nP+1),cor:nP%2,ids:prox[1]};
   const linhaTop=`<div class="tsrow">${tb(r0.b,!prev,"campoProx=false;render()")}${atual?tb(P4,prev,"campoProx=true;render()"," · próximo"):"<span></span>"}</div>`;
@@ -757,7 +756,7 @@ function vRodada(){
       <div class="note">Ordem do próximo desafiante: quem jogou menos hoje, depois quem está há mais tempo parado e, por fim, a ordem de chegada.</div></div>`:""}
     <button class="btn sec full adm" style="margin:6px 0" onclick="desfazerResultado()">↶ Desfazer último resultado</button>
     <button class="btn danger full" style="margin:6px 0" onclick="limparTimes()">Limpar todos os jogadores dos times</button>
-    <div class="legend"><span class="lg"><i style="background:none;border:3px solid #ef4444"></i>contorno vermelho = completando (já jogou hoje)</span><span class="lg"><b style="font-size:11px">nº</b> = ordem de chegada</span></div>
+    <div class="legend"><span class="lg"><b style="font-size:11px">nº</b> = ordem de chegada</span></div>
     <div class="note" style="text-align:center"><b>Dois toques no jogador</b> para trocar, substituir, retirar ou colocar no gol. Toque numa <b>vaga vazia (+)</b>, inclusive a do gol, para colocar um jogador.</div></div>`;
 }
 function avOrd(j,cor,i){return `<div class="avw">${avatar(j,cor)}${i>=0?`<span class="ord">${i+1}</span>`:""}</div>`}
