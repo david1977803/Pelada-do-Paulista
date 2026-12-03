@@ -862,6 +862,35 @@ function vHistorico(){
   <div class="note">Toque numa data para ver a lista e copiar, compartilhar ou exportar.</div></div>`;
 }
 
+// ---------- Corrigir gols (remover ou trocar o goleador) ----------
+function golRef(src,i){if(src==="live")return live&&live.gols[i]?{g:live.gols[i],arr:live.gols,p:{data:S.jogo.data,a:live.a,b:live.b}}:null;
+  const p=S.partidas.find(x=>x.id===src);return p&&p.gols[i]?{g:p.gols[i],arr:p.gols,p}:null}
+function salvarGols(src){if(src==="live")render();else commit()}
+function remGol(src,i,jid){const r=golRef(src,i);if(!r)return;
+  confirmar(`Remover o gol de ${r.g.j&&P(r.g.j)?P(r.g.j).nome:"outro"} (${TN(r.g.t)})?`,()=>{r.arr.splice(i,1);salvarGols(src);toast("Gol removido");if(jid)setTimeout(()=>golsDe(jid),50)},"Remover")}
+function trocarGol(src,i,jid){const r=golRef(src,i);if(!r)return;
+  const time=(S.times[r.g.t]||[]).filter(P);const outros=S.jogadores.filter(j=>!time.includes(j.id)).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")).map(j=>j.id);
+  const item=x=>`<li onclick="setGol('${src}',${i},'${x}','${jid||""}')" style="cursor:pointer" data-n="${esc(normNome(P(x).nome))}">${avatar(P(x),"#999","av sm")}<div class="grow"><div class="name">${esc(P(x).nome)}</div><div class="meta">${P(x).pos}</div></div><span class="pill g">é dele</span></li>`;
+  openSheet(`<h3>Quem fez o gol?</h3><div class="meta">Gol do ${esc(TN(r.g.t))} · hoje marcado para ${esc(r.g.j&&P(r.g.j)?P(r.g.j).nome:"outro")}</div>
+  <input placeholder="Buscar…" style="margin-top:8px" oninput="const q=normNome(this.value);document.querySelectorAll('#golL li').forEach(li=>li.style.display=li.dataset.n.includes(q)?'':'none')">
+  <div id="golL" style="max-height:55vh;overflow:auto;margin-top:6px">
+  ${time.length?`<div class="meta" style="margin:8px 0 2px;font-weight:700;color:var(--ink)">${esc(TN(r.g.t))}</div><ul class="list">${time.map(item).join("")}</ul>`:""}
+  <div class="meta" style="margin:12px 0 2px;font-weight:700;color:var(--ink)">Outros jogadores</div><ul class="list">${outros.map(item).join("")}</ul></div>
+  <div class="acts"><button class="btn sec" onclick="closeSheet()">Cancelar</button><button class="btn sec" onclick="setGol('${src}',${i},'','${jid||""}')">Gol contra / outro</button></div>`);
+}
+function setGol(src,i,nov,jid){const r=golRef(src,i);if(!r)return;r.g.j=nov||"";closeSheet();salvarGols(src);toast("Gol passado para "+(nov?P(nov).nome:"gol contra/outro"));if(jid&&jid!==nov)setTimeout(()=>golsDe(jid),50)}
+function golsDe(jid){
+  if(RO())return;const itens=[];
+  S.partidas.forEach(p=>p.gols.forEach((g,i)=>{if(g.j===jid)itens.push({src:p.id,i,p})}));
+  if(!itens.length){closeSheet();return}
+  openSheet(`<h3>Gols de ${esc(P(jid).nome)}</h3><div class="meta">${itens.length} ${itens.length===1?"gol":"gols"} · escolha o gol para remover ou trocar o goleador</div>
+  <ul class="list" style="max-height:55vh;overflow:auto;margin-top:6px">${itens.map(x=>`<li><div class="grow"><div class="name">${fmtDate(x.p.data)} · ${esc(TN(x.p.a))} x ${esc(TN(x.p.b))}</div><div class="meta">gol do ${esc(TN(x.p.gols[x.i].t))}</div></div>
+    <button class="btn sec" style="padding:6px 10px;font-size:13px" onclick="trocarGol('${x.src}',${x.i},'${jid}')">Trocar</button><button class="btn danger" style="padding:6px 10px;font-size:13px" onclick="remGol('${x.src}',${x.i},'${jid}')">Remover</button></li>`).join("")}</ul>
+  <div class="acts"><button class="btn sec" onclick="closeSheet()">Fechar</button></div>`);
+}
+let _tapA={id:null,t:0};
+function tapArt(id){const now=Date.now();if(_tapA.id===id&&now-_tapA.t<450){_tapA={id:null,t:0};golsDe(id)}else _tapA={id,t:now}}
+
 // ---------- Placar ----------
 function vPlacar(){
   let h=vHistorico();
@@ -872,7 +901,7 @@ function vPlacar(){
     h+=`<div class="card"><h2>Partida em andamento</h2>${vCrono()}
      <div class="score"><div><small style="color:${cA[1]}">${TN(A)}</small>${g(A)}</div>×<div><small style="color:${cB[1]}">${TN(B)}</small>${g(B)}</div></div>
      <div class="grid2">${[A,B].map(k=>`<div><label>Gol do ${TN(k)}</label>${roster(k).map(id=>`<button class="btn sec full" style="margin-bottom:6px;font-weight:500;padding:8px" onclick="gol(${k},'${id}')">⚽ ${esc(P(id).nome)}</button>`).join("")}<button class="btn sec full" style="font-weight:500;padding:8px" onclick="gol(${k},'')">⚽ Gol contra/outro</button></div>`).join("")}</div>
-     ${live.gols.length?`<div class="note">Gols: ${live.gols.map((x,i)=>`${esc(x.j?P(x.j)?.nome:"outro")} (${TN(x.t)})`).join(", ")} · <a href="#" onclick="live.gols.pop();render();return false">desfazer último</a></div>`:""}
+     ${live.gols.length?`<div class="meta" style="margin:10px 0 2px;font-weight:700;color:var(--ink)">Gols desta partida</div><ul class="list">${live.gols.map((x,i)=>`<li><span class="rank">${i+1}</span><div class="grow"><div class="name">⚽ ${esc(x.j&&P(x.j)?P(x.j).nome:"Gol contra / outro")}</div><div class="meta">${esc(TN(x.t))}</div></div><button class="btn sec" style="padding:6px 10px;font-size:13px" onclick="trocarGol('live',${i})">Trocar</button><button class="btn danger" style="padding:6px 10px;font-size:13px" onclick="remGol('live',${i})">Remover</button></li>`).join("")}</ul>`:""}
      <div class="acts"><button class="btn sec" onclick="live=null;render()">Descartar</button><button class="btn" onclick="fimPartida()">Fim de jogo</button></div></div>`;
   }else{
     if(S.times.length>=2){
@@ -885,7 +914,7 @@ function vPlacar(){
   // artilharia
   const gols={};S.partidas.forEach(p=>p.gols.forEach(x=>{if(x.j)gols[x.j]=(gols[x.j]||0)+1}));
   const art=Object.entries(gols).filter(([id])=>P(id)).sort((a,b)=>b[1]-a[1]).slice(0,10);
-  h+=`<div class="card"><h2>🏆 Artilharia<span class="r">${S.partidas.length} partidas</span></h2>${art.length?`<ul class="list">${art.map(([id,n],i)=>`<li><span class="rank">${i+1}</span><div class="grow name">${esc(P(id).nome)}</div><b>${n}</b></li>`).join("")}</ul>`:`<div class="empty">Nenhum gol registrado.</div>`}</div>`;
+  h+=`<div class="card"><h2>🏆 Artilharia<span class="r">${S.partidas.length} partidas</span></h2>${art.length?`<ul class="list">${art.map(([id,n],i)=>`<li onclick="tapArt('${id}')" ondblclick="golsDe('${id}')" style="cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation"><span class="rank">${i+1}</span><div class="grow name">${esc(P(id).nome)}</div><b>${n}</b></li>`).join("")}</ul><div class="note adm">Dois toques no artilheiro para remover um gol ou trocar o goleador.</div>`:`<div class="empty">Nenhum gol registrado.</div>`}</div>`;
   const pres=Object.entries(S.presencas).filter(([id])=>P(id)).sort((a,b)=>b[1]-a[1]).slice(0,10);
   h+=`<div class="card"><h2>📅 Mais presentes<span class="r">${S.jogos.length} jogos</span></h2>${pres.length?`<ul class="list">${pres.map(([id,n],i)=>`<li><span class="rank">${i+1}</span><div class="grow name">${esc(P(id).nome)}</div><b>${n}</b></li>`).join("")}</ul>`:`<div class="empty">Conta ao encerrar cada jogo.</div>`}</div>`;
   if(S.partidas.length){
