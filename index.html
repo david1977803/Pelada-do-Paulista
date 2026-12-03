@@ -869,7 +869,7 @@ function vPlacar(){
     const A=live.a,B=live.b;const cA=TEAM_COLORS[A],cB=TEAM_COLORS[B];
     const g=k=>live.gols.filter(x=>x.t===k).length;
     const roster=k=>(S.times[k]||[]).filter(P);
-    h+=`<div class="card"><h2>Partida em andamento</h2>
+    h+=`<div class="card"><h2>Partida em andamento</h2>${vCrono()}
      <div class="score"><div><small style="color:${cA[1]}">${TN(A)}</small>${g(A)}</div>×<div><small style="color:${cB[1]}">${TN(B)}</small>${g(B)}</div></div>
      <div class="grid2">${[A,B].map(k=>`<div><label>Gol do ${TN(k)}</label>${roster(k).map(id=>`<button class="btn sec full" style="margin-bottom:6px;font-weight:500;padding:8px" onclick="gol(${k},'${id}')">⚽ ${esc(P(id).nome)}</button>`).join("")}<button class="btn sec full" style="font-weight:500;padding:8px" onclick="gol(${k},'')">⚽ Gol contra/outro</button></div>`).join("")}</div>
      ${live.gols.length?`<div class="note">Gols: ${live.gols.map((x,i)=>`${esc(x.j?P(x.j)?.nome:"outro")} (${TN(x.t)})`).join(", ")} · <a href="#" onclick="live.gols.pop();render();return false">desfazer último</a></div>`:""}
@@ -893,7 +893,7 @@ function vPlacar(){
   }
   return h;
 }
-function iniciar(){const a=+$("#pa").value,b=+$("#pb").value;if(a===b){toast("Escolha times diferentes");return}live={a,b,gols:[]};render()}
+function iniciar(){const a=+$("#pa").value,b=+$("#pb").value;if(a===b){toast("Escolha times diferentes");return}live={a,b,gols:[]};S.jogo.crono={acum:0,ini:Date.now()};commit()}
 function gol(t,j){live.gols.push({t,j});render()}
 function fimPartida(){S.partidas.push({id:uid(),data:S.jogo.data,a:live.a,b:live.b,gols:live.gols});live=null;commit();toast("Partida salva")}
 function delPartida(id){confirmar("Remover esta partida?",()=>{S.partidas=S.partidas.filter(p=>p.id!==id);commit()},"Remover")}
