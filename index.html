@@ -139,6 +139,10 @@ const POS_OLD={Lateral:"Lateral direito",Meia:"Meio campo"};
 const TEAM_COLORS=[["Amarelo","#eab308"],["Verde","#16a34a"],["Amarelo","#eab308"],["Verde","#16a34a"]];
 const TXT_COR={"#eab308":"#a16207","#16a34a":"#15803d"};
 const TN=i=>`${i+1}º Time (${TEAM_COLORS[i][0]})`;
+// tamanho do time: jogadores de linha da pelada + goleiro (a pelada original continua com 10 de linha = 11 por time)
+const TIPOS_CAMPO=[["Futebol de campo",10],["Society",6],["Futsal",4]];
+const LINHA=()=>Math.max(1,Math.min(10,Math.round(+S.config.linha||10)));
+const NT=()=>LINHA()+1;
 const uid=()=>Math.random().toString(36).slice(2,9);
 function nextSaturday(){const d=new Date();const add=(7-d.getDay())%7;d.setDate(d.getDate()+add);return iso(d)}
 function iso(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
@@ -149,7 +153,7 @@ function monthLabel(k){const [y,m]=k.split("-");return new Date(+y,+m-1,1).toLoc
 
 function blank(){return{
   v:2,
-  config:{nome:"Pelada de Domingo",local:"",horario:"08:00",vagas:22,valorMensal:80,valorAvulso:25,nTimes:2,porTime:11,modoTimes:"chegada",inicioCobranca:"2026-11"},
+  config:{nome:"Pelada de Domingo",local:"",horario:"08:00",vagas:22,valorMensal:80,valorAvulso:25,nTimes:2,porTime:11,modoTimes:"chegada",inicioCobranca:"2026-11",tipoCampo:"Futebol de campo",linha:10},
   jogadores:[],
   jogo:{data:nextSaturday(),status:{},ordem:[],chegada:[],fixo:null},
   anterior:[],
@@ -173,20 +177,23 @@ const CAIXA_KEYS=["pagMensal","pagAvulso","lancamentos","pagamentos"];
 const RO=()=>!!FB&&!isAdmin;
 
 // ---------- Persistência ----------
-const LS="pelada-v1";
-function lsGet(){try{return JSON.parse(localStorage.getItem(LS))}catch(e){return null}}
-function lsSet(){try{const c=JSON.parse(JSON.stringify(S));if(RO())CAIXA_KEYS.forEach(k=>delete c[k]);localStorage.setItem(LS,JSON.stringify(c))}catch(e){}}
+// cada pelada tem seus próprios dados (elenco, jogo, times, caixa). A pelada original é a "principal".
+let curPid=(()=>{try{const q=new URLSearchParams(location.search).get("p");if(q)return q;return localStorage.getItem("pelada-atual")||"principal"}catch(e){return"principal"}})();
+const LSK=p=>p==="principal"?"pelada-v1":"pelada-v1-"+p;
+function lsGet(p=curPid){try{return JSON.parse(localStorage.getItem(LSK(p)))}catch(e){return null}}
+function lsSet(){try{const c=JSON.parse(JSON.stringify(S));if(RO())CAIXA_KEYS.forEach(k=>delete c[k]);localStorage.setItem(LSK(curPid),JSON.stringify(c))}catch(e){}}
 let saveTimer=null,saving=false,dirty=false;
 function setSync(t){document.getElementById("sync").textContent=t}
 function commit(){
   if(RO()){if(remotoAtual)S=merge(JSON.parse(JSON.stringify(remotoAtual)));render();toast("Somente administradores podem alterar");return}
+  if(FB&&curPid!=="principal"&&!remotoAtual){render();toast("Carregando a pelada… tente de novo em instantes");return}
   render();lsSet();if(!FB)return;dirty=true;clearTimeout(saveTimer);saveTimer=setTimeout(flush,700);setSync("salvando…")}
 let tentativas=0;
 async function flush(){
   if(saving||!dirty||!FB)return;saving=true;dirty=false;
   const tudo=JSON.parse(JSON.stringify(S));const caixa={};CAIXA_KEYS.forEach(k=>{caixa[k]=tudo[k];delete tudo[k]});
-  let falhou=false;
-  try{await FB.salvar(tudo,caixa);bancoVazio=false;tentativas=0;setSync("salvo ✓")}
+  let falhou=false;const pid=curPid;
+  try{await FB.salvar(pid,tudo,caixa);bancoVazio=false;tentativas=0;setSync("salvo ✓")}
   catch(e){falhou=true;const c=(e&&e.code)||"";console.warn("Erro ao salvar",e);
     if(c==="permission-denied"){isAdmin=false;setSync("sem permissão");if(remotoAtual)S=merge(remotoAtual);render();toast("Sua conta não é administradora")}
     else if((c==="unavailable"||c==="deadline-exceeded"||c==="resource-exhausted")&&tentativas<5){tentativas++;dirty=true;setSync("sem conexão — tentando…");setTimeout(()=>{if(!saving)flush()},3000*tentativas)}
@@ -214,10 +221,12 @@ function init(){
   setTimeout(semFB,6000);
 }
 function iniciarFirebase(){
-  FB=window.FB_API;if(!FB)return;setSync("conectando…");render();
+  FB=window.FB_API;if(!FB)return;setSync("conectando…");FB.usar(curPid);render();
+  FB.ouvirLista(l=>{if(Array.isArray(l)){listaRemota=l;try{localStorage.setItem("pelada-lista",JSON.stringify(l))}catch(e){}}
+    if(curPid!=="principal"&&Array.isArray(l)&&!l.some(x=>x.id===curPid)){trocarPelada("principal");return}render()});
   FB.ouvirEstado(snap=>{loaded=true;
     if(snap.existe){if(bancoVazio){bancoVazio=false;render()}if(snap.pendente)return;remotoAtual=snap.dados;aplicarRemoto();setSync(isAdmin?"sincronizado ✓":"atualizado ✓")}
-    else{bancoVazio=true;remotoAtual=null;setSync("banco vazio");render()}
+    else{bancoVazio=curPid==="principal";remotoAtual=null;setSync(curPid==="principal"?"banco vazio":"pelada não encontrada");render()}
   },e=>setSync("offline"));
   FB.aoLogar(async u=>{
     usuario=u;isAdmin=false;isDono=false;adminsDoc=null;remotoCaixa=null;
@@ -260,8 +269,92 @@ function banners(){
     if(!adminsDoc)h+=`<div class="banner">Primeiro acesso: se você é o dono do app, toque abaixo para se registrar como administrador principal.<br><br><button class="btn keep" onclick="criarDono()">Sou o dono — configurar</button></div>`;
     else h+=`<div class="banner">Conectado como ${esc(usuario.email)}, mas este e-mail não é administrador. Você está no modo visualização.</div>`;
   }
-  if(FB&&isAdmin&&bancoVazio)h+=`<div class="banner">O banco de dados está vazio. Importe o cadastro do app antigo:<br><br><button class="btn" onclick="importarIniciais()">Importar dados iniciais</button></div>`;
+  if(FB&&isAdmin&&bancoVazio&&curPid==="principal")h+=`<div class="banner">O banco de dados está vazio. Importe o cadastro do app antigo:<br><br><button class="btn" onclick="importarIniciais()">Importar dados iniciais</button></div>`;
   return h;
+}
+// ---------- Várias peladas (cada uma com seu elenco, jogo e caixa) ----------
+let listaRemota=null;
+function listaPeladas(){
+  let l=listaRemota;if(!Array.isArray(l)){try{l=JSON.parse(localStorage.getItem("pelada-lista"))}catch(e){l=null}}
+  l=Array.isArray(l)?l.slice():[];
+  if(!l.some(x=>x.id==="principal"))l.unshift({id:"principal",nome:curPid==="principal"?(S.config.nome||"Pelada"):"Pelada principal",tipo:"Futebol de campo",linha:10});
+  const i=l.findIndex(x=>x.id===curPid);
+  if(i>=0)l[i]=Object.assign({},l[i],{nome:S.config.nome||l[i].nome,tipo:S.config.tipoCampo||l[i].tipo,linha:LINHA()});
+  return l;
+}
+async function gravarLista(l){try{localStorage.setItem("pelada-lista",JSON.stringify(l))}catch(e){}if(FB){await FB.salvarLista(l);listaRemota=l}}
+function atualizarLista(){if(FB&&!isAdmin)return;const l=listaPeladas();gravarLista(l).catch(e=>console.warn("lista",e))}
+const optLinha=sel=>[1,2,3,4,5,6,7,8,9,10].map(n=>`<option value="${n}" ${n===sel?"selected":""}>${n} + goleiro</option>`).join("");
+const linkPelada=pid=>location.origin+location.pathname+(pid==="principal"?"":"?p="+encodeURIComponent(pid));
+function escolherPelada(){
+  const l=listaPeladas();
+  openSheet(`<h3>Peladas</h3><div class="meta">Cada pelada tem o seu próprio elenco, jogos e caixa.</div>
+  <ul class="list" style="margin-top:6px">${l.map(x=>`<li onclick="trocarPelada('${esc(x.id)}')" style="cursor:pointer"><div class="grow"><div class="name">${esc(x.nome)}</div><div class="meta">${esc(x.tipo||"Futebol de campo")} · ${+x.linha||10} de linha + goleiro</div></div>${x.id===curPid?`<span class="pill g">aberta</span>`:`<span class="pill">abrir</span>`}</li>`).join("")}</ul>
+  <button class="btn sec full keep" style="margin-top:10px" onclick="copy(linkPelada(curPid))">🔗 Copiar link desta pelada</button>
+  ${!RO()?`<button class="btn full" style="margin-top:8px" onclick="novaPelada()">+ Criar nova pelada</button>`:""}
+  <div class="acts"><button class="btn sec" onclick="closeSheet()">Fechar</button></div>`);
+}
+async function trocarPelada(pid){
+  closeSheet();if(pid===curPid)return;
+  clearTimeout(saveTimer);if(dirty&&!saving)await flush();
+  dirty=false;tentativas=0;
+  const info=listaPeladas().find(x=>x.id===pid)||{};
+  curPid=pid;try{localStorage.setItem("pelada-atual",pid)}catch(e){}
+  try{history.replaceState(null,"",linkPelada(pid))}catch(e){}
+  const local=lsGet();S=local?merge(local):blank();
+  if(!local){if(info.nome)S.config.nome=info.nome;if(info.tipo)S.config.tipoCampo=info.tipo;if(info.linha)S.config.linha=+info.linha}
+  remotoAtual=null;remotoCaixa=null;bancoVazio=false;live=null;campoRod=null;campoProx=false;busca="";campoTime=0;tab="jogo";
+  if(FB){setSync("carregando…");FB.usar(pid)}
+  render();window.scrollTo(0,0);toast("Pelada: "+(S.config.nome||info.nome||""));
+}
+function novaPelada(){
+  if(RO()){toast("Somente administradores podem criar peladas");return}
+  const t0="Futsal",l0=4;
+  openSheet(`<h3>Nova pelada</h3><div class="meta">Começa com elenco, jogos e caixa vazios. A pelada atual não muda.</div>
+  <label>Nome da pelada</label><input id="n_nome" placeholder="Ex.: Futsal de quarta" autocomplete="off">
+  <div class="grid2"><div><label>Tipo de campo</label><select id="n_tc">${TIPOS_CAMPO.map(([t])=>`<option ${t===t0?"selected":""}>${t}</option>`).join("")}</select></div>
+  <div><label>Jogadores de linha por time</label><select id="n_li">${optLinha(l0)}</select></div></div>
+  <label>Local</label><input id="n_local" placeholder="Ex.: Quadra do clube">
+  <div class="grid2"><div><label>Data do 1º jogo</label><input type="date" id="n_data" value="${iso(new Date())}"></div><div><label>Horário</label><input type="time" id="n_hor" value="20:00"></div></div>
+  <div class="grid2"><div><label>Vagas</label><input type="number" id="n_vagas" value="${(l0+1)*3}" min="2"></div><div><label>Nº de times</label><select id="n_nt">${[2,3,4].map(n=>`<option ${n===2?"selected":""}>${n}</option>`).join("")}</select></div></div>
+  <div class="grid2"><div><label>Mensalidade (R$)</label><input type="number" id="n_vm" value="0" step="0.01"></div><div><label>Avulso por jogo (R$)</label><input type="number" id="n_va" value="0" step="0.01"></div></div>
+  <div class="acts"><button class="btn sec" onclick="closeSheet()">Cancelar</button><button class="btn" id="n_ok">Criar pelada</button></div>`);
+  setTimeout(()=>$("#n_nome").focus(),50);
+  let mexeuVagas=false;$("#n_vagas").oninput=()=>mexeuVagas=true;
+  const ajVagas=()=>{if(!mexeuVagas)$("#n_vagas").value=(+$("#n_li").value+1)*3};
+  $("#n_tc").onchange=()=>{const d=TIPOS_CAMPO.find(x=>x[0]===$("#n_tc").value);if(d)$("#n_li").value=d[1];ajVagas()};
+  $("#n_li").onchange=ajVagas;
+  $("#n_ok").onclick=()=>criarPelada();
+}
+async function criarPelada(){
+  const nome=$("#n_nome").value.trim();if(!nome){toast("Informe o nome da pelada");return}
+  const linha=Math.max(1,Math.min(10,+$("#n_li").value||4));
+  const st=blank();
+  Object.assign(st.config,{nome,local:$("#n_local").value.trim(),horario:$("#n_hor").value||"20:00",vagas:Math.max(2,+$("#n_vagas").value||(linha+1)*2),
+    nTimes:+$("#n_nt").value||2,tipoCampo:$("#n_tc").value,linha,porTime:linha+1,valorMensal:+$("#n_vm").value||0,valorAvulso:+$("#n_va").value||0,inicioCobranca:monthKey()});
+  st.jogo.data=$("#n_data").value||iso(new Date());
+  const pid=uid()+uid();
+  const btn=$("#n_ok");btn.disabled=true;btn.textContent="Criando…";
+  try{
+    const tudo=JSON.parse(JSON.stringify(st));const caixa={};CAIXA_KEYS.forEach(k=>{caixa[k]=tudo[k];delete tudo[k]});
+    if(FB)await FB.salvar(pid,tudo,caixa);
+    try{localStorage.setItem(LSK(pid),JSON.stringify(st))}catch(e){}
+    const l=listaPeladas();l.push({id:pid,nome,tipo:st.config.tipoCampo,linha});
+    await gravarLista(l);
+  }catch(e){
+    console.warn("Criar pelada",e);btn.disabled=false;btn.textContent="Criar pelada";
+    toast((e&&e.code)==="permission-denied"?"Sem permissão: atualize as regras do Firestore (veja o LEIAME)":"Erro ao criar: "+((e&&(e.code||e.message))||e));return;
+  }
+  await trocarPelada(pid);toast("Pelada \""+nome+"\" criada");
+}
+function excluirPelada(){
+  if(curPid==="principal")return;const pid=curPid,nome=S.config.nome;
+  confirmar(`Excluir a pelada "${nome}"? O elenco, os jogos e o caixa dela serão apagados. As outras peladas não mudam.`,async()=>{
+    try{const l=listaPeladas().filter(x=>x.id!==pid);await gravarLista(l);if(FB)await FB.apagar(pid);
+      try{localStorage.removeItem(LSK(pid))}catch(e){}
+      dirty=false;await trocarPelada("principal");toast("Pelada excluída")}
+    catch(e){toast("Erro ao excluir: "+((e&&(e.code||e.message))||e))}
+  },"Excluir pelada");
 }
 // ---------- Helpers ----------
 const $=s=>document.querySelector(s);
@@ -291,7 +384,7 @@ const TABS=[["jogo","Jogo"],["times","Times"],["campo","Campo"],["placar","Placa
 function render(){
   // no modo por chegada os times são sempre recalculados a partir da ordem de chegada (evita times desatualizados)
   if((S.config.modoTimes||"chegada")==="chegada")syncTimesChegada();
-  $("#hTitle").textContent=S.config.nome||"Pelada";
+  {const mult=listaPeladas().length>1||(!RO()&&(!FB||isAdmin));const t=$("#hTitle");t.innerHTML=esc(S.config.nome||"Pelada")+(mult?' <span style="font-size:13px;opacity:.8">▾</span>':"");t.style.cursor=mult?"pointer":"";t.onclick=mult?escolherPelada:null}
   document.title=S.config.nome||"Pelada";
   $("#hSub").textContent=[fmtDate(S.jogo.data),S.config.horario,S.config.local].filter(Boolean).join(" · ")+(RO()?" · visualização":"");
   document.body.classList.toggle("ro",RO());
@@ -348,15 +441,20 @@ function shareLista(){const t=txtLista();openSheet(`<h3>Lista da pelada</h3><pre
 function editJogo(){
   const c=S.config;
   openSheet(`<h3>Configurações do jogo</h3>
+  <div class="row" style="gap:8px;margin:6px 0 4px"><button class="btn grow" onclick="novaPelada()">+ Criar nova pelada</button>${listaPeladas().length>1?`<button class="btn sec grow" onclick="escolherPelada()">Trocar de pelada</button>`:""}</div>
   <label>Nome da pelada</label><input id="f_nome" value="${esc(c.nome)}">
   <label>Local</label><input id="f_local" value="${esc(c.local)}" placeholder="Ex.: Society do Zé">
   <div class="grid2"><div><label>Data</label><input type="date" id="f_data" value="${S.jogo.data}"></div><div><label>Horário</label><input type="time" id="f_hor" value="${esc(c.horario)}"></div></div>
   <div class="grid2"><div><label>Vagas</label><input type="number" id="f_vagas" value="${c.vagas}" min="2"></div><div><label>Nº de times</label><select id="f_nt">${[2,3,4].map(n=>`<option ${n==c.nTimes?"selected":""}>${n}</option>`).join("")}</select></div></div>
+  <div class="grid2"><div><label>Tipo de campo</label><select id="f_tc">${TIPOS_CAMPO.map(([t])=>`<option ${t===(c.tipoCampo||"Futebol de campo")?"selected":""}>${t}</option>`).join("")}</select></div><div><label>Jogadores de linha por time</label><select id="f_li">${optLinha(LINHA())}</select></div></div>
   <label>Início da cobrança das mensalidades</label><input type="month" id="f_ini" value="${c.inicioCobranca||monthKey()}">
   <div class="grid2"><div><label>Mensalidade (R$)</label><input type="number" id="f_vm" value="${c.valorMensal}" step="0.01"></div><div><label>Avulso por jogo (R$)</label><input type="number" id="f_va" value="${c.valorAvulso}" step="0.01"></div></div>
-  <div class="acts"><button class="btn sec" onclick="closeSheet()">Cancelar</button><button class="btn" onclick="saveJogo()">Salvar</button></div>`);
+  <div class="acts"><button class="btn sec" onclick="closeSheet()">Cancelar</button><button class="btn" onclick="saveJogo()">Salvar</button></div>
+  ${curPid!=="principal"?`<button class="btn danger full" style="margin-top:10px" onclick="excluirPelada()">Excluir esta pelada</button>`:""}`);
 }
-function saveJogo(){const c=S.config;c.nome=$("#f_nome").value.trim()||"Pelada";c.local=$("#f_local").value.trim();S.jogo.data=$("#f_data").value||S.jogo.data;c.horario=$("#f_hor").value;c.vagas=Math.max(2,+$("#f_vagas").value||20);c.nTimes=+$("#f_nt").value;c.valorMensal=+$("#f_vm").value||0;c.inicioCobranca=$("#f_ini").value||c.inicioCobranca;c.valorAvulso=+$("#f_va").value||0;closeSheet();commit()}
+function saveJogo(){const c=S.config;c.nome=$("#f_nome").value.trim()||"Pelada";c.local=$("#f_local").value.trim();S.jogo.data=$("#f_data").value||S.jogo.data;c.horario=$("#f_hor").value;c.vagas=Math.max(2,+$("#f_vagas").value||20);c.nTimes=+$("#f_nt").value;c.valorMensal=+$("#f_vm").value||0;c.inicioCobranca=$("#f_ini").value||c.inicioCobranca;c.valorAvulso=+$("#f_va").value||0;
+  c.tipoCampo=$("#f_tc").value||c.tipoCampo;c.linha=+$("#f_li").value||LINHA();c.porTime=c.linha+1;
+  closeSheet();commit();atualizarLista()}
 function encerrar(){
   const ch=(S.jogo.chegada||[]).filter(P);
   confirmar("Encerrar o jogo de "+fmtDate(S.jogo.data)+"? "+(ch.length?"Os "+ch.length+" jogadores que chegaram passam a contar como \"jogaram o jogo anterior\"":"Os confirmados vão para o histórico")+". A lista de quem jogou fica gravada no Histórico (aba Placar) e o app se prepara para o próximo domingo.",()=>{
@@ -393,7 +491,7 @@ function sortear(){
 // Regra da chegada: times 1 e 2 = quem jogou o jogo anterior (por ordem de chegada), divididos por posição.
 // Quem não jogou o anterior só completa os times 1 e 2 se faltar gente; o resto vai para os times 3 e 4 por ordem de chegada.
 function montarChegada(){
-  const N=11; // futebol de campo: 10 de linha + goleiro
+  const N=NT(); // jogadores de linha da pelada + goleiro
   const ch=(S.jogo.chegada||[]).filter(P);const ant=new Set(S.anterior||[]);
   const idx=id=>ch.indexOf(id);
   let T1,T2,sel;
@@ -454,7 +552,7 @@ function vChegada(){
   h+=M.T.map((t,i)=>teamCard(t,i,M,TN(i))).join("");
   if(M.espera.length)h+=`<div class="card"><h2>Próximos (fora dos 4 times)</h2><ul class="list">${M.espera.map((id,i)=>`<li><span class="rank">${i+1}</span><div class="grow name">${esc(P(id).nome)}</div></li>`).join("")}</ul></div>`;
   if(M.ch.length)h+=`<div class="card"><h2>Lista de chegada<span class="r">${M.ch.length} jogadores</span></h2><div class="meta">Use ▲▼ para corrigir a ordem.</div><ul class="list">${M.ch.map((id,i)=>`<li><span class="rank">${i+1}</span><div class="grow"><div class="name">${esc(P(id).nome)}</div><div class="meta">🕒 ${hhmm((S.jogo.hora||{})[id])} · ${P(id).pos}</div></div>${M.ant.has(id)?`<span class="pill g">anterior</span>`:""}<button class="mini adm" ${i===0?"disabled":""} onclick="moverChegada('${id}',-1)">▲</button><button class="mini adm" ${i===M.ch.length-1?"disabled":""} onclick="moverChegada('${id}',1)">▼</button><button class="btn ghost" onclick="saiu('${id}')">✕</button></li>`).join("")}</ul></div>`;
-  h+=`<div class="card"><div class="meta">Futebol de campo: 11 por time (goleiro + 10 de linha, esquema 4-4-2).</div>
+  h+=`<div class="card"><div class="meta">${esc(S.config.tipoCampo||"Futebol de campo")}: ${NT()} por time (goleiro + ${LINHA()} de linha${LINHA()===10?", esquema 4-4-2":""}).</div>
     <button class="btn full keep" style="margin-top:10px" onclick="shareTimes()">Compartilhar times</button></div>`;
   return h;
 }
@@ -528,7 +626,7 @@ function prefs(linha,k,i){
 function escalar(ids,gkId){
   ids=ids.filter(P);const gk=gkId&&ids.includes(gkId)?gkId:ids.find(id=>P(id).pos==="Goleiro");
   const lin=ids.filter(id=>id!==gk);const n=lin.length;
-  let f=[4,4,2];if(n>10){f=[4,4+(n-10)-Math.floor((n-10)/2),2+Math.floor((n-10)/2)]}
+  const L=LINHA();let f=(FORM[L]||[4,4,2]).slice();if(n>L){const e=n-L;f=[f[0],f[1]+e-Math.floor(e/2),f[2]+Math.floor(e/2)]}
   const Y={d:112,m:96,a:81};const slots=[];
   [["d",f[0]],["m",f[1]],["a",f[2]]].forEach(([l,k])=>{const xs=XS[k]||XS[6];for(let i=0;i<k;i++)slots.push({l,x:xs[i],y:Y[l]+(l==="m"&&k>=4&&(i===0||i===k-1)?-4:0),pref:prefs(l,k,i)})});
   const pairs=[];slots.forEach((s,si)=>lin.forEach((id,pi)=>{const c=s.pref.indexOf(P(id).pos);pairs.push([c<0?9:c,-P(id).nivel,si,id])}));
@@ -647,7 +745,7 @@ function filaPrioridade(excl){
     .sort((a,b)=>a.j-b.j||a.u-b.u||a.c-b.c).map(x=>x.id);
 }
 function desafiante(excl){
-  const N=11;const f=filaPrioridade(excl);
+  const N=NT();const f=filaPrioridade(excl);
   const gk=f.find(id=>P(id).pos==="Goleiro");
   const lin=f.filter(id=>id!==gk&&P(id).pos!=="Goleiro");
   const outrosGk=f.filter(id=>id!==gk&&P(id).pos==="Goleiro");
@@ -812,7 +910,7 @@ function vCrono(){const rodando=!!(S.jogo.crono||{}).ini;
 setInterval(()=>{const el=document.getElementById("crono");if(el)el.textContent=fmtCrono()},500);
 // ---------- Prévia dos próximos times durante os jogos ----------
 let campoProx=false;
-function montarDe(f){const N=11;const gk=f.find(id=>P(id).pos==="Goleiro");
+function montarDe(f){const N=NT();const gk=f.find(id=>P(id).pos==="Goleiro");
   const lin=f.filter(id=>id!==gk&&P(id).pos!=="Goleiro");const outros=f.filter(id=>id!==gk&&P(id).pos==="Goleiro");
   const L=N-(gk?1:0);const pega=lin.length>=L?lin.slice(0,L):[...lin,...outros].sort((a,b)=>f.indexOf(a)-f.indexOf(b)).slice(0,L);
   return [...(gk?[gk]:[]),...pega]}
@@ -1090,18 +1188,28 @@ try{
   const app=initializeApp(firebaseConfig);
   const db=fs.initializeFirestore(app,{localCache:fs.persistentLocalCache()});
   const auth=au.getAuth(app);
-  const rEstado=fs.doc(db,"pelada","estado"),rCaixa=fs.doc(db,"pelada","caixa"),rAdm=fs.doc(db,"acesso","admins");
-  let unsubCaixa=null;
+  // pelada original: pelada/estado e pelada/caixa (não mudam). Novas peladas: peladas/{id} e caixas/{id}
+  const refs=p=>p==="principal"?{e:fs.doc(db,"pelada","estado"),c:fs.doc(db,"pelada","caixa")}:{e:fs.doc(db,"peladas",p),c:fs.doc(db,"caixas",p)};
+  const rAdm=fs.doc(db,"acesso","admins"),rLista=fs.doc(db,"pelada","lista");
+  let pid="principal",unsubEstado=null,unsubCaixa=null,cbEstado=null,errEstado=null,cbCaixa=null;
   const ler=s=>{if(!s.exists())return null;const d=s.data();if(typeof d.json==="string"){try{return JSON.parse(d.json)}catch(e){return null}}return d};
+  const subE=()=>{if(unsubEstado)unsubEstado();unsubEstado=null;if(!cbEstado)return;const p=pid;
+    unsubEstado=fs.onSnapshot(refs(p).e,s=>{if(p===pid)cbEstado({existe:s.exists(),dados:ler(s),pendente:s.metadata.hasPendingWrites})},e=>{if(p===pid&&errEstado)errEstado(e)})};
+  const subC=()=>{if(unsubCaixa)unsubCaixa();unsubCaixa=null;if(!cbCaixa)return;const p=pid;
+    unsubCaixa=fs.onSnapshot(refs(p).c,s=>{if(p===pid)cbCaixa(ler(s))},()=>{})};
   window.FB_API={
-    ouvirEstado:(cb,err)=>fs.onSnapshot(rEstado,s=>cb({existe:s.exists(),dados:ler(s),pendente:s.metadata.hasPendingWrites}),err),
-    ouvirCaixa:cb=>{if(unsubCaixa)unsubCaixa();unsubCaixa=fs.onSnapshot(rCaixa,s=>cb(ler(s)),()=>{})},
-    salvar:async(estado,caixa)=>{await fs.setDoc(rEstado,{json:JSON.stringify(estado),em:Date.now()});await fs.setDoc(rCaixa,{json:JSON.stringify(caixa),em:Date.now()})},
+    usar:p=>{pid=p;subE();subC()},
+    ouvirEstado:(cb,err)=>{cbEstado=cb;errEstado=err;subE()},
+    ouvirCaixa:cb=>{cbCaixa=cb;subC()},
+    salvar:async(p,estado,caixa)=>{const r=refs(p);await fs.setDoc(r.e,{json:JSON.stringify(estado),em:Date.now()});await fs.setDoc(r.c,{json:JSON.stringify(caixa),em:Date.now()})},
+    ouvirLista:cb=>fs.onSnapshot(rLista,s=>cb(ler(s)),()=>cb(null)),
+    salvarLista:l=>fs.setDoc(rLista,{json:JSON.stringify(l),em:Date.now()}),
+    apagar:async p=>{if(p==="principal")return;const r=refs(p);await fs.deleteDoc(r.e);await fs.deleteDoc(r.c)},
     lerAdmins:async()=>{const s=await fs.getDoc(rAdm);return s.exists()?s.data():null},
     salvarAdmins:a=>fs.setDoc(rAdm,a),
     entrar:async()=>{const p=new au.GoogleAuthProvider();try{await au.signInWithPopup(auth,p)}catch(e){if(e.code==="auth/popup-blocked"||e.code==="auth/operation-not-supported-in-this-environment")await au.signInWithRedirect(auth,p);else throw e}},
     sair:()=>au.signOut(auth),
-    aoLogar:cb=>au.onAuthStateChanged(auth,u=>{if(!u&&unsubCaixa){unsubCaixa();unsubCaixa=null}cb(u)})
+    aoLogar:cb=>au.onAuthStateChanged(auth,u=>{if(!u){if(unsubCaixa)unsubCaixa();unsubCaixa=null;cbCaixa=null}cb(u)})
   };
   window.FB_PRONTO=true;window.dispatchEvent(new Event("fb-pronto"));
 }catch(e){console.warn("Firebase:",e);window.FB_ERRO=true;window.dispatchEvent(new Event("fb-erro"))}

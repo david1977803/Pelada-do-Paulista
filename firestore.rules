@@ -29,6 +29,23 @@ service cloud.firestore {
       allow read, write: if admin();
     }
 
+    // Lista das peladas (nome, tipo de campo): todos podem VER; só administradores alteram
+    match /pelada/lista {
+      allow read: if true;
+      allow write: if admin();
+    }
+
+    // Novas peladas (cada uma com seu elenco e jogos): todos podem VER; só administradores alteram
+    match /peladas/{pid} {
+      allow read: if true;
+      allow write: if admin();
+    }
+
+    // Caixa de cada nova pelada: só administradores veem e alteram
+    match /caixas/{pid} {
+      allow read, write: if admin();
+    }
+
     // Lista de administradores: só o dono altera
     match /acesso/admins {
       allow read: if request.auth != null;
