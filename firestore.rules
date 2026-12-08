@@ -29,22 +29,48 @@ service cloud.firestore {
       allow read, write: if admin();
     }
 
-    // Lista das peladas (nome, tipo de campo): todos podem VER; só administradores alteram
-    match /pelada/lista {
-      allow read: if true;
-      allow write: if admin();
+    // ===== Várias peladas =====
+    function logado() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function meuEmail() {
+      return request.auth.token.email.lower();
+    }
+    function gestor(pid) {
+      return logado()
+        && exists(/databases/$(database)/documents/acessos/$(pid))
+        && meuEmail() in get(/databases/$(database)/documents/acessos/$(pid)).data.emails;
     }
 
-    // Novas peladas (cada uma com seu elenco e jogos): todos podem VER; só administradores alteram
+    // Dados de cada nova pelada (elenco, jogos): todos podem VER; só os administradores dela alteram
     match /peladas/{pid} {
       allow read: if true;
-      allow write: if admin();
+      allow write: if admin() || gestor(pid);
     }
 
-    // Caixa de cada nova pelada: só administradores veem e alteram
+    // Caixa de cada nova pelada: só os administradores dela
     match /caixas/{pid} {
-      allow read, write: if admin();
+      allow read, write: if admin() || gestor(pid);
     }
+
+    // Administradores de cada nova pelada: quem cria vira o gestor; só o gestor altera a lista
+    match /acessos/{pid} {
+      allow read: if logado();
+      allow create: if logado()
+        && request.resource.data.dono == meuEmail()
+        && request.resource.data.emails == [meuEmail()];
+      allow update: if admin()
+        || (logado() && resource.data.dono == meuEmail() && request.resource.data.dono == resource.data.dono);
+      allow delete: if admin() || (logado() && resource.data.dono == meuEmail());
+    }
+
+    // Código de acesso -> pelada: qualquer um consulta; quem está logado cria um código novo
+    match /codigos/{cod} {
+      allow read: if true;
+      allow create: if logado() && request.resource.data.dono == meuEmail();
+      allow update, delete: if admin();
+    }
+    // ===== fim: várias peladas =====
 
     // Lista de administradores: só o dono altera
     match /acesso/admins {
