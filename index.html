@@ -451,10 +451,15 @@ function bolinhas(id){return rods().map(r=>r.a.ids.includes(id)?r.a.cor:r.b.ids.
 
 let busca="";
 function limparTimes(){
-  confirmar("Tirar todos os jogadores dos times e zerar a ordem de chegada? O cadastro do Elenco e a lista de quem jogou o jogo anterior continuam iguais.",()=>{
-    S.jogo.chegada=[];S.jogo.fixo=null;S.jogo.ordemResto=null;S.jogo.status={};S.jogo.ordem=[];S.times=[];S.jogo.rodadas=[];S.jogo.hora={};S.jogo.gk={};campoRod=null;
-    syncTimesChegada();commit();toast("Times limpos")},"Limpar tudo");
+  confirmar("Tirar todos os jogadores dos times? A LISTA DE CHEGADA (ordem e horários) CONTINUA GRAVADA; os jogadores só saem dos times e voltam para a fila.",()=>{
+    S.jogo.desfazerLimpar=JSON.parse(JSON.stringify({fixo:S.jogo.fixo||null,ordemResto:S.jogo.ordemResto||null,rodadas:S.jogo.rodadas||[],gk:S.jogo.gk||{}}));
+    S.jogo.fixo=[[],[]];S.jogo.ordemResto=null;S.jogo.rodadas=[];S.jogo.gk={};campoRod=null;
+    syncTimesChegada();commit();toast("Times limpos · a lista de chegada foi mantida")},"Limpar times");
 }
+function desfazerLimpeza(){const d=S.jogo.desfazerLimpar;if(!d)return;
+  S.jogo.fixo=d.fixo;S.jogo.ordemResto=d.ordemResto;S.jogo.rodadas=d.rodadas;S.jogo.gk=d.gk;delete S.jogo.desfazerLimpar;campoRod=null;
+  syncTimesChegada();commit();toast("Times restaurados")}
+function btnLimpar(cls){return S.jogo.desfazerLimpar&&!(S.jogo.fixo||[[],[]]).flat().length&&!rods().length?`<button class="btn sec ${cls||""}" onclick="desfazerLimpeza()">↶ Desfazer limpeza dos times</button>`:`<button class="btn danger ${cls||""}" onclick="limparTimes()">Limpar times (mantém a chegada)</button>`}
 function setPSilent(id){S.jogo.status[id]="sim";S.jogo.ordem=S.jogo.ordem.filter(x=>x!==id);S.jogo.ordem.push(id)}
 function saiu(id){S.jogo.chegada=(S.jogo.chegada||[]).filter(x=>x!==id);if(S.jogo.ordemResto)S.jogo.ordemResto=S.jogo.ordemResto.filter(x=>x!==id);if(S.jogo.fixo)S.jogo.fixo=S.jogo.fixo.map(t=>t.filter(x=>x!==id));syncTimesChegada();commit()}
 function filtrar(v){busca=v;const q=v.trim().toLowerCase();document.querySelectorAll("#porChegar li").forEach(li=>li.style.display=li.dataset.n.includes(q)?"":"none")}
@@ -483,7 +488,7 @@ function vChegada(){
   {const vg=vagas12(M);const fila=M.T[2].length+M.T[3].length+M.espera.length;
   h+=`<div class="card adm"><b>Times 1 e 2 travados 🔒</b><div class="meta">Ninguém muda de time sozinho. Quem jogou o anterior e chega entra numa vaga livre; o resto vai para a fila (times 3 e 4). Trocas só pelo administrador (dois toques no Campo).</div>
     ${vg&&fila?`<button class="btn full" style="margin-top:10px" onclick="completarComFila()">Completar ${vg} vaga${vg>1?"s":""} com a fila</button>`:""}
-    <div class="row" style="margin-top:8px"><button class="btn sec grow" onclick="remontar()">Remontar pela regra</button>${M.ch.length?`<button class="btn danger grow" onclick="limparTimes()">Limpar tudo</button>`:""}</div></div>`;}
+    <div class="row" style="margin-top:8px"><button class="btn sec grow" onclick="remontar()">Remontar pela regra</button>${M.ch.length?btnLimpar("grow"):""}</div></div>`;}
   {const R=rods();
    h+=`<div class="card"><h2>Jogos do dia<span class="r">${R.length?R.length+"º jogo em andamento":""}</span></h2>${R.length?`<ul class="list">${R.map(r=>`<li onclick="campoRod=${R.indexOf(r)};go('campo')" style="cursor:pointer"><span class="rank">${r.n}º</span><div class="grow"><div class="name">${esc(nomeLado(r.a))} x ${esc(nomeLado(r.b))}</div><div class="meta">${r.venc?"🏆 venceu "+esc(r[r.venc].nome):"em andamento"} · ${hhmm(r.ini)}</div></div></li>`).join("")}</ul>`:`<div class="meta">O 1º jogo é Time 1 x Time 2. Quem vencer fica e enfrenta o próximo time da fila.</div>${M.T[0].length&&M.T[1].length?`<button class="btn full" style="margin-top:8px" onclick="iniciarJogos()">▶ Iniciar 1º jogo (Time 1 x Time 2)</button>`:""}`}</div>`;}
   h+=M.T.map((t,i)=>teamCard(t,i,M,TN(i))).join("");
@@ -607,7 +612,7 @@ function vCampo(){
     <div class="tsrow">${btn(0)}${btn(2)}</div>
     ${ch&&(()=>{const M=montarChegada();return vagas12(M)&&(M.T[2].length+M.T[3].length+M.espera.length)})()?`<button class="btn sec full" style="margin:6px 0" onclick="completarComFila()">Completar vagas dos times 1 e 2 com a fila</button>`:""}
     ${ch&&(S.times[0]||[]).length&&(S.times[1]||[]).length?`<button class="btn full" style="margin:6px 0" onclick="iniciarJogos()">▶ Iniciar 1º jogo (Time 1 x Time 2)</button>`:""}
-    ${ch?`<button class="btn danger full" style="margin:6px 0" onclick="limparTimes()">Limpar todos os jogadores dos times</button>`:""}
+    ${ch?`<div style="margin:6px 0">${btnLimpar("full")}</div>`:""}
     <div class="note" style="text-align:center">Toque em um time para ver o confronto (1º x 2º ou 3º x 4º). <b>Dois toques no jogador</b> para substituir, trocar de time, retirar ou colocar no gol. O número na foto é a ordem de chegada.</div></div>`;
 }
 function infoJog(id){const j=P(id);const ant=(S.anterior||[]).includes(id);const pos=(S.jogo.chegada||[]).indexOf(id);
@@ -791,7 +796,7 @@ function vRodada(){
     ${atual&&!prev?`<div class="card"><h2>Próximos a entrar<span class="r">${banco.length} de fora</span></h2>${banco.length?`<ul class="list">${banco.slice(0,14).map((x,i)=>`<li><span class="rank">${i+1}</span><div class="grow"><div class="name">${esc(P(x).nome)} ${bolinhas(x)}</div><div class="meta">${P(x).pos} · chegou em ${ch.indexOf(x)+1}º</div></div><span class="pill ${jogosDe(x)?"":"g"}">${jogosDe(x)?"jogou "+jogosDe(x)+"x":"não jogou"}</span></li>`).join("")}</ul>`:`<div class="empty">Ninguém de fora.</div>`}
       <div class="note">Ordem do próximo desafiante: quem jogou menos hoje, depois quem está há mais tempo parado e, por fim, a ordem de chegada.</div></div>`:""}
     <button class="btn sec full adm" style="margin:6px 0" onclick="desfazerResultado()">↶ Desfazer último resultado</button>
-    <button class="btn danger full" style="margin:6px 0" onclick="limparTimes()">Limpar todos os jogadores dos times</button>
+    <div style="margin:6px 0">${btnLimpar("full")}</div>
     <div class="legend"><span class="lg"><b style="font-size:11px">nº</b> = ordem de chegada</span></div>
     <div class="note" style="text-align:center"><b>Dois toques no jogador</b> para trocar, substituir, retirar ou colocar no gol. Toque numa <b>vaga vazia (+)</b>, inclusive a do gol, para colocar um jogador.</div></div>`;
 }
