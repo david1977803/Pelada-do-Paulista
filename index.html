@@ -433,15 +433,22 @@ function colocarAuto(id){
 function chegou(id){
   S.jogo.chegada=S.jogo.chegada||[];S.jogo.hora=S.jogo.hora||{};
   if(!S.jogo.fixo)S.jogo.fixo=[[],[]];
-  if(!S.jogo.chegada.includes(id)){S.jogo.hora[id]=Date.now();S.jogo.chegada.push(id);colocarAuto(id)}
+  if(!S.jogo.chegada.includes(id)){S.jogo.hora[id]=Date.now();S.jogo.chegada.push(id);colocarAuto(id);autoCompletar()}
   if(S.jogo.status[id]!=="sim")setPSilent(id);busca="";syncTimesChegada();commit()}
 // completa as vagas dos times 1 e 2 com a fila (ordem de chegada) — só quando o administrador pede
-function completarComFila(){
-  const M=montarChegada();garantirManual(M);const F=S.jogo.fixo;let fila=S.jogo.ordemResto.slice();let n=0;
-  [0,1].forEach(t=>{if(!temGk(F[t])){const g=fila.find(x=>P(x).pos==="Goleiro");if(g){F[t].push(g);fila=fila.filter(x=>x!==g);n++}}});
-  let parou=false;while(!parou){parou=true;const t=[0,1].filter(i=>linhaDe(F[i])<10).sort((a,b)=>linhaDe(F[a])-linhaDe(F[b]))[0];
-    if(t==null)break;const x=fila.find(y=>P(y).pos!=="Goleiro");if(x){F[t].push(x);fila=fila.filter(y=>y!==x);n++;parou=false}}
-  S.jogo.ordemResto=fila;syncTimesChegada();commit();toast(n?n+" jogadores completaram os times 1 e 2":"Não há ninguém na fila para completar")}
+function completarComFila(limite,silencio){
+  const M=montarChegada();garantirManual(M);const F=S.jogo.fixo;let fila=S.jogo.ordemResto.slice();let n=0;const max=limite==null?99:limite;
+  [0,1].forEach(t=>{if(n<max&&!temGk(F[t])){const g=fila.find(x=>P(x).pos==="Goleiro");if(g){F[t].push(g);fila=fila.filter(x=>x!==g);n++}}});
+  while(n<max){const t=[0,1].filter(i=>linhaDe(F[i])<10).sort((a,b)=>linhaDe(F[a])-linhaDe(F[b]))[0];
+    if(t==null)break;const x=fila.find(y=>P(y).pos!=="Goleiro");if(!x)break;F[t].push(x);fila=fila.filter(y=>y!==x);n++}
+  S.jogo.ordemResto=fila;syncTimesChegada();
+  if(!silencio){commit();toast(n?n+" jogadores completaram os times 1 e 2":"Não há ninguém na fila para completar")}
+  return n}
+// completa sozinho só as vagas que os jogadores do jogo anterior que ainda não chegaram não conseguiriam ocupar
+function autoCompletar(){
+  if(rods().length)return;const M=montarChegada();const V=vagas12(M);if(!V)return;
+  const ch=S.jogo.chegada||[];const faltam=(S.anterior||[]).filter(id=>P(id)&&!ch.includes(id)).length;
+  const k=V-faltam;if(k>0)completarComFila(k,true)}
 function vagas12(M){const F=[M.T[0],M.T[1]];return F.reduce((s,t)=>s+(10-Math.min(10,linhaDe(t)))+(temGk(t)?0:1),0)}
 // refaz os times 1 e 2 pela regra (só quando o administrador pede)
 function remontar(){confirmar("Remontar os times 1 e 2 pela regra (quem jogou o anterior primeiro, por posição)? Os times atuais e as trocas feitas serão refeitos.",()=>{
@@ -698,6 +705,7 @@ function desafiante(excl){
   return [...(gk?[gk]:[]),...pegaLinha];
 }
 function iniciarJogos(){
+  if(!S.jogo.fixo)S.jogo.fixo=[[],[]];completarComFila(null,true);
   const M=montarChegada();if(!M.T[0].length||!M.T[1].length){toast("Monte os times 1 e 2 primeiro");return}
   S.jogo.fixo=[M.T[0].slice(),M.T[1].slice()];S.jogo.gk=S.jogo.gk||{};
   if(S.jogo.gk.t0)S.jogo.gk.r1a=S.jogo.gk.t0;if(S.jogo.gk.t1)S.jogo.gk.r1b=S.jogo.gk.t1;
