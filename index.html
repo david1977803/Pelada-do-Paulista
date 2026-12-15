@@ -66,7 +66,7 @@ label{display:block;font-size:12px;color:var(--mut);margin:8px 0 4px}
 .score{display:flex;align-items:center;justify-content:center;gap:14px;font-size:28px;font-weight:700;margin:6px 0}
 .score small{font-size:13px;font-weight:600;color:var(--mut);display:block;text-align:center}
 .mini{border:0;background:var(--line);border-radius:8px;width:32px;height:32px;font-size:18px;cursor:pointer;color:var(--ink)}
-.toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:99px;font-size:13px;opacity:0;transition:.2s;pointer-events:none;z-index:20}
+.toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:99px;font-size:13px;opacity:0;transition:.2s;pointer-events:none;z-index:40;max-width:90vw;text-align:center}
 .toast.on{opacity:.92}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:30}
 .sheet.on{display:flex}
@@ -140,6 +140,10 @@ const POS_OLD={Lateral:"Lateral direito",Meia:"Meio campo"};
 const TEAM_COLORS=[["Amarelo","#eab308"],["Verde","#16a34a"],["Amarelo","#eab308"],["Verde","#16a34a"]];
 const TXT_COR={"#eab308":"#a16207","#16a34a":"#15803d"};
 const TN=i=>`${i+1}º Time (${TEAM_COLORS[i][0]})`;
+// tamanho do time: jogadores de linha da pelada + goleiro (a pelada original continua com 10 de linha = 11 por time)
+const TIPOS_CAMPO=[["Futebol de campo",10],["Society",6],["Futsal",4]];
+const LINHA=()=>Math.max(1,Math.min(10,Math.round(+S.config.linha||10)));
+const NT=()=>LINHA()+1;
 const uid=()=>Math.random().toString(36).slice(2,9);
 function nextSaturday(){const d=new Date();const add=(7-d.getDay())%7;d.setDate(d.getDate()+add);return iso(d)}
 function iso(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
@@ -150,7 +154,7 @@ function monthLabel(k){const [y,m]=k.split("-");return new Date(+y,+m-1,1).toLoc
 
 function blank(){return{
   v:2,
-  config:{nome:"Pelada de Domingo",local:"",horario:"08:00",vagas:22,valorMensal:80,valorAvulso:25,nTimes:2,porTime:11,modoTimes:"chegada",inicioCobranca:"2026-11"},
+  config:{nome:"Pelada de Domingo",local:"",horario:"08:00",vagas:22,valorMensal:80,valorAvulso:25,nTimes:2,porTime:11,modoTimes:"chegada",inicioCobranca:"2026-11",tipoCampo:"Futebol de campo",linha:10},
   jogadores:[],
   jogo:{data:nextSaturday(),status:{},ordem:[],chegada:[],fixo:null},
   anterior:[],
@@ -169,25 +173,33 @@ let caixaMes=monthKey();
 let live=null; // partida em andamento
 // ---------- Acesso / Firebase ----------
 // FB é preenchido pelo módulo do Firebase (no fim da página). Sem configuração, o app funciona só neste aparelho.
-let FB=null,usuario=null,isAdmin=false,isDono=false,adminsDoc=null,remotoAtual=null,remotoCaixa=null,bancoVazio=false,loaded=false;
+let FB=null,usuario=null,isAdmin=false,isDono=false,isAdminGlobal=false,acessoDoc=null,adminsDoc=null,remotoAtual=null,remotoCaixa=null,bancoVazio=false,loaded=false;
 const CAIXA_KEYS=["pagMensal","pagAvulso","lancamentos","pagamentos"];
 const RO=()=>!!FB&&!isAdmin;
 
 // ---------- Persistência ----------
-const LS="pelada-v1";
-function lsGet(){try{return JSON.parse(localStorage.getItem(LS))}catch(e){return null}}
-function lsSet(){try{const c=JSON.parse(JSON.stringify(S));if(RO())CAIXA_KEYS.forEach(k=>delete c[k]);localStorage.setItem(LS,JSON.stringify(c))}catch(e){}}
+// cada pelada tem seus próprios dados (elenco, jogo, times, caixa). A pelada original é a "principal".
+// Sem pelada escolhida (curPid=null) o app mostra a tela inicial: entrar com o código ou criar uma pelada.
+// Aparelhos que já usavam o app continuam abrindo direto a pelada original.
+const CODIGO_PRINCIPAL="PAULISTA";
+let curPid=(()=>{try{const a=localStorage.getItem("pelada-atual");if(a)return a;if(localStorage.getItem("pelada-v1"))return"principal";return null}catch(e){return null}})();
+const codigoUrl=(()=>{try{return(new URLSearchParams(location.search).get("c")||"").trim().toUpperCase()}catch(e){return""}})();
+const LSK=p=>p==="principal"?"pelada-v1":"pelada-v1-"+p;
+function lsGet(p=curPid){try{return JSON.parse(localStorage.getItem(LSK(p)))}catch(e){return null}}
+function lsSet(){try{const c=JSON.parse(JSON.stringify(S));if(RO())CAIXA_KEYS.forEach(k=>delete c[k]);localStorage.setItem(LSK(curPid),JSON.stringify(c))}catch(e){}}
 let saveTimer=null,saving=false,dirty=false;
 function setSync(t){document.getElementById("sync").textContent=t}
 function commit(){
+  if(!curPid){render();return}
   if(RO()){if(remotoAtual)S=merge(JSON.parse(JSON.stringify(remotoAtual)));render();toast("Somente administradores podem alterar");return}
+  if(FB&&curPid!=="principal"&&!remotoAtual){render();toast("Carregando a pelada… tente de novo em instantes");return}
   render();lsSet();if(!FB)return;dirty=true;clearTimeout(saveTimer);saveTimer=setTimeout(flush,700);setSync("salvando…")}
 let tentativas=0;
 async function flush(){
   if(saving||!dirty||!FB)return;saving=true;dirty=false;
   const tudo=JSON.parse(JSON.stringify(S));const caixa={};CAIXA_KEYS.forEach(k=>{caixa[k]=tudo[k];delete tudo[k]});
-  let falhou=false;
-  try{await FB.salvar(tudo,caixa);bancoVazio=false;tentativas=0;setSync("salvo ✓")}
+  let falhou=false;const pid=curPid;
+  try{await FB.salvar(pid,tudo,caixa);bancoVazio=false;tentativas=0;setSync("salvo ✓")}
   catch(e){falhou=true;const c=(e&&e.code)||"";console.warn("Erro ao salvar",e);
     if(c==="permission-denied"){isAdmin=false;setSync("sem permissão");if(remotoAtual)S=merge(remotoAtual);render();toast("Sua conta não é administradora")}
     else if((c==="unavailable"||c==="deadline-exceeded"||c==="resource-exhausted")&&tentativas<5){tentativas++;dirty=true;setSync("sem conexão — tentando…");setTimeout(()=>{if(!saving)flush()},3000*tentativas)}
@@ -208,35 +220,48 @@ function merge(d){const b=blank();const o=Object.assign(b,d||{});o.config=Object
 function aplicarRemoto(){if(dirty||saving||!remotoAtual)return;const d=Object.assign({},remotoAtual||{});if(isAdmin&&remotoCaixa)Object.assign(d,remotoCaixa);S=merge(d);lsSet();render()}
 
 function init(){
-  const local=lsGet();if(local)S=merge(local);render();
+  const local=curPid?lsGet():null;if(local)S=merge(local);render();
+  let codUsado=false;const usarCodigo=()=>{if(codUsado||!codigoUrl)return;codUsado=true;try{history.replaceState(null,"",location.pathname)}catch(e){}entrarCodigo(codigoUrl)};
+  window.addEventListener("fb-pronto",()=>setTimeout(usarCodigo,0),{once:true});window.addEventListener("fb-erro",usarCodigo,{once:true});
+  if(window.FB_PRONTO||window.FB_ERRO)setTimeout(usarCodigo,0);setTimeout(usarCodigo,6500);
   if(window.FB_PRONTO)iniciarFirebase();else window.addEventListener("fb-pronto",iniciarFirebase,{once:true});
   const semFB=()=>{if(!FB){setSync(window.FB_ERRO?"configure o Firebase":"salvo neste aparelho");render()}};
   if(window.FB_ERRO)semFB();else window.addEventListener("fb-erro",semFB,{once:true});
   setTimeout(semFB,6000);
 }
 function iniciarFirebase(){
-  FB=window.FB_API;if(!FB)return;setSync("conectando…");render();
+  FB=window.FB_API;if(!FB)return;setSync("conectando…");FB.usar(curPid);render();
   FB.ouvirEstado(snap=>{loaded=true;
-    if(snap.existe){if(bancoVazio){bancoVazio=false;render()}if(snap.pendente)return;remotoAtual=snap.dados;aplicarRemoto();setSync(isAdmin?"sincronizado ✓":"atualizado ✓")}
-    else{bancoVazio=true;remotoAtual=null;setSync("banco vazio");render()}
+    if(snap.existe){if(bancoVazio){bancoVazio=false;render()}if(snap.pendente)return;remotoAtual=snap.dados;aplicarRemoto();lembrarAtual();setSync(isAdmin?"sincronizado ✓":"atualizado ✓")}
+    else{bancoVazio=curPid==="principal";remotoAtual=null;setSync(curPid==="principal"?"banco vazio":"pelada não encontrada");render()}
   },e=>setSync("offline"));
   FB.aoLogar(async u=>{
-    usuario=u;isAdmin=false;isDono=false;adminsDoc=null;remotoCaixa=null;
+    usuario=u;isAdminGlobal=false;isDono=false;adminsDoc=null;
     if(u){
       try{adminsDoc=await FB.lerAdmins()}catch(e){adminsDoc=null}
       const em=(u.email||"").toLowerCase();
       isDono=!!adminsDoc&&adminsDoc.dono===em;
-      isAdmin=isDono||(!!adminsDoc&&(adminsDoc.emails||[]).includes(em));
-      if(isAdmin)FB.ouvirCaixa(c=>{remotoCaixa=c||{};aplicarRemoto()});
+      isAdminGlobal=isDono||(!!adminsDoc&&(adminsDoc.emails||[]).includes(em));
     }
-    if(!isAdmin&&!["jogo","times","campo","placar"].includes(tab))tab="jogo";
-    aplicarRemoto();render();
+    await recalcAcesso();
   });
+}
+// quem pode alterar a pelada aberta: na original, os administradores do app; nas novas, também os administradores daquela pelada
+async function recalcAcesso(){
+  acessoDoc=null;const pid=curPid;
+  if(FB&&usuario&&pid&&pid!=="principal"){try{acessoDoc=await FB.lerAcesso(pid)}catch(e){acessoDoc=null}}
+  if(pid!==curPid)return;
+  const em=usuario?(usuario.email||"").toLowerCase():"";
+  isAdmin=!!usuario&&(isAdminGlobal||(!!acessoDoc&&(acessoDoc.emails||[]).includes(em)));
+  remotoCaixa=null;
+  if(FB){if(isAdmin&&curPid)FB.ouvirCaixa(c=>{remotoCaixa=c||{};aplicarRemoto()});else FB.pararCaixa()}
+  if(!isAdmin&&!["jogo","times","campo","placar"].includes(tab))tab="jogo";
+  aplicarRemoto();render();
 }
 async function entrar(){try{await FB.entrar()}catch(e){toast("Não foi possível entrar: "+(e.code||e.message||e))}}
 async function sair(){await FB.sair();toast("Você saiu")}
 async function criarDono(){
-  try{const em=usuario.email.toLowerCase();await FB.salvarAdmins({dono:em,emails:[em]});adminsDoc={dono:em,emails:[em]};isDono=isAdmin=true;
+  try{const em=usuario.email.toLowerCase();await FB.salvarAdmins({dono:em,emails:[em]});adminsDoc={dono:em,emails:[em]};isDono=isAdmin=isAdminGlobal=true;
     FB.ouvirCaixa(c=>{remotoCaixa=c||{};aplicarRemoto()});render();toast("Pronto! Você é o dono do app")}
   catch(e){toast("Sem permissão: confira o e-mail do dono nas regras do Firestore")}
 }
@@ -245,6 +270,14 @@ async function importarIniciais(){
   catch(e){toast("Não achei o arquivo dados-iniciais.json")}
 }
 function vAdmins(){
+  if(curPid!=="principal"){
+    const a=acessoDoc;const em=usuario?(usuario.email||"").toLowerCase():"";
+    if(!FB||!a||!(isDono||a.dono===em))return"";
+    return `<div class="card"><h2>Administradores desta pelada<span class="r">${(a.emails||[]).length}</span></h2>
+    <ul class="list">${(a.emails||[]).map(e=>`<li><div class="grow name">${esc(e)}</div>${e===a.dono?`<span class="pill g">gestor</span>`:`<button class="btn ghost" onclick="remAdmin('${esc(e)}')">remover</button>`}</li>`).join("")}</ul>
+    <div class="row" style="margin-top:8px"><input id="novoAdm" type="email" placeholder="email@gmail.com"><button class="btn" onclick="addAdmin()">Adicionar</button></div>
+    <div class="note">Quem estiver nesta lista entra com a conta Google e pode alterar esta pelada. Os demais só visualizam.</div></div>`;
+  }
   if(!isDono)return"";const a=adminsDoc||{emails:[]};
   return `<div class="card"><h2>Administradores<span class="r">${a.emails.length}</span></h2>
   <ul class="list">${a.emails.map(e=>`<li><div class="grow name">${esc(e)}</div>${e===a.dono?`<span class="pill g">dono</span>`:`<button class="btn ghost" onclick="remAdmin('${esc(e)}')">remover</button>`}</li>`).join("")}</ul>
@@ -252,17 +285,131 @@ function vAdmins(){
   <div class="note">Administradores entram com a conta Google desse e-mail e podem alterar tudo. Os demais só visualizam.</div></div>`;
 }
 async function addAdmin(){const em=($("#novoAdm").value||"").trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(em)){toast("E-mail inválido");return}
+  if(curPid!=="principal"){const a=Object.assign({},acessoDoc,{emails:[...new Set([...(acessoDoc.emails||[]),em])]});try{await FB.salvarAcesso(curPid,a);acessoDoc=a;render();toast(em+" agora administra esta pelada")}catch(e){toast("Erro ao salvar")}return}
   const a={dono:adminsDoc.dono,emails:[...new Set([...(adminsDoc.emails||[]),em])]};try{await FB.salvarAdmins(a);adminsDoc=a;render();toast(em+" agora é administrador")}catch(e){toast("Erro ao salvar")}}
-async function remAdmin(em){const a={dono:adminsDoc.dono,emails:(adminsDoc.emails||[]).filter(x=>x!==em)};try{await FB.salvarAdmins(a);adminsDoc=a;render()}catch(e){toast("Erro ao salvar")}}
+async function remAdmin(em){if(curPid!=="principal"){const a=Object.assign({},acessoDoc,{emails:(acessoDoc.emails||[]).filter(x=>x!==em)});try{await FB.salvarAcesso(curPid,a);acessoDoc=a;render()}catch(e){toast("Erro ao salvar")}return}
+const a={dono:adminsDoc.dono,emails:(adminsDoc.emails||[]).filter(x=>x!==em)};try{await FB.salvarAdmins(a);adminsDoc=a;render()}catch(e){toast("Erro ao salvar")}}
 function banners(){
   let h="";
   if(window.FB_ERRO&&!FB)h+=`<div class="banner">Firebase ainda não configurado: edite o arquivo <b>firebase-config.js</b> (veja o LEIAME). Por enquanto os dados ficam só neste aparelho.</div>`;
   if(FB&&usuario&&!isAdmin){
-    if(!adminsDoc)h+=`<div class="banner">Primeiro acesso: se você é o dono do app, toque abaixo para se registrar como administrador principal.<br><br><button class="btn keep" onclick="criarDono()">Sou o dono — configurar</button></div>`;
+    if(curPid!=="principal")h+=`<div class="banner">Conectado como ${esc(usuario.email)}, mas este e-mail não é administrador desta pelada. Você está no modo visualização.</div>`;
+    else if(!adminsDoc)h+=`<div class="banner">Primeiro acesso: se você é o dono do app, toque abaixo para se registrar como administrador principal.<br><br><button class="btn keep" onclick="criarDono()">Sou o dono — configurar</button></div>`;
     else h+=`<div class="banner">Conectado como ${esc(usuario.email)}, mas este e-mail não é administrador. Você está no modo visualização.</div>`;
   }
-  if(FB&&isAdmin&&bancoVazio)h+=`<div class="banner">O banco de dados está vazio. Importe o cadastro do app antigo:<br><br><button class="btn" onclick="importarIniciais()">Importar dados iniciais</button></div>`;
+  if(FB&&isAdmin&&bancoVazio&&curPid==="principal")h+=`<div class="banner">O banco de dados está vazio. Importe o cadastro do app antigo:<br><br><button class="btn" onclick="importarIniciais()">Importar dados iniciais</button></div>`;
   return h;
+}
+// ---------- Tela inicial: entrar com o código ou criar uma nova pelada ----------
+// rascunho do formulário de criação (fica guardado se o login do Google recarregar a página)
+let inicio="menu",rasc=null;try{const g=JSON.parse(sessionStorage.getItem("pelada-rasc"));if(g){inicio="criar";rasc=g}}catch(e){}
+const recentes=()=>{try{return JSON.parse(localStorage.getItem("peladas-recentes"))||[]}catch(e){return[]}};
+function lembrar(x){if(!x.id)return;const l=recentes().filter(y=>y.id!==x.id);l.unshift(x);try{localStorage.setItem("peladas-recentes",JSON.stringify(l.slice(0,8)))}catch(e){}}
+const codigoAtual=()=>curPid==="principal"?CODIGO_PRINCIPAL:(S.config.codigo||"");
+function lembrarAtual(){if(curPid)lembrar({id:curPid,nome:S.config.nome||"Pelada",codigo:codigoAtual()})}
+const linkPelada=cod=>location.origin+location.pathname+"?c="+encodeURIComponent(cod);
+const codigosLocais=()=>{try{return JSON.parse(localStorage.getItem("pelada-codigos"))||{}}catch(e){return{}}};
+function novoCodigo(){const a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let c="";for(let i=0;i<6;i++)c+=a[Math.floor(Math.random()*a.length)];return c}
+const comTempo=(pr,ms=15000)=>Promise.race([pr,new Promise((_,no)=>setTimeout(()=>no({code:"timeout",message:"sem resposta do servidor"}),ms))]);
+const optLinha=sel=>[1,2,3,4,5,6,7,8,9,10].map(n=>`<option value="${n}" ${n===sel?"selected":""}>${n} + goleiro</option>`).join("");
+function vInicio(){
+  if(inicio==="criar")return vCriar();
+  const rec=recentes();
+  return `<div class="card"><h2>⚽ Bem-vindo!</h2><div class="meta">Entre na sua pelada com o código que o organizador passou, ou crie uma nova pelada.</div></div>
+  <div class="card"><h2>Entrar na pelada</h2><label>Código da pelada</label>
+    <div class="row"><input id="i_cod" placeholder="Ex.: K7P3QX" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase" onkeydown="if(event.key==='Enter')entrarCodigo(this.value)"><button class="btn keep" onclick="entrarCodigo($('#i_cod').value)">Entrar</button></div></div>
+  ${rec.length?`<div class="card"><h2>Peladas deste aparelho</h2><ul class="list">${rec.map(x=>`<li onclick="abrirPelada('${esc(x.id)}')" style="cursor:pointer"><div class="grow"><div class="name">${esc(x.nome)}</div><div class="meta">código ${esc(x.codigo||"—")}</div></div><span class="pill g">abrir</span></li>`).join("")}</ul></div>`:""}
+  <div class="card"><h2>Criar nova pelada</h2><div class="meta">Para quem vai organizar: você informa como é o campo e depois cadastra os jogadores.</div>
+    <button class="btn full keep" style="margin-top:10px" onclick="inicio='criar';rasc=null;render();window.scrollTo(0,0)">+ Criar nova pelada</button></div>`;
+}
+function lerRasc(){if(!$("#c_nome"))return;const v=id=>$("#"+id).value;
+  rasc={gestor:v("c_gestor"),nome:v("c_nome"),tipo:v("c_tc"),linha:+v("c_li"),local:v("c_local"),data:v("c_data"),hor:v("c_hor"),vagas:v("c_vagas"),nt:v("c_nt"),vm:v("c_vm"),va:v("c_va"),mexeuVagas:rasc&&rasc.mexeuVagas};try{sessionStorage.setItem("pelada-rasc",JSON.stringify(rasc))}catch(e){}}
+function vCriar(){
+  const r=rasc||(rasc={gestor:usuario&&usuario.displayName||"",nome:"",tipo:"Futsal",linha:4,local:"",data:iso(new Date()),hor:"20:00",vagas:15,nt:"2",vm:"0",va:"0"});
+  const login=!FB?"":usuario?`<div class="meta" style="margin-top:6px">Conta Google do gestor: <b>${esc(usuario.email)}</b> <button class="btn ghost keep" onclick="sair()">trocar</button></div>`
+    :`<label>Login do gestor</label><button class="btn sec full keep" onclick="lerRasc();entrar()">Entrar com Google</button><div class="note">O e-mail Google do gestor fica como administrador da pelada: só ele (e quem ele adicionar) altera os dados.</div>`;
+  return `<div class="card"><h2>Nova pelada</h2>
+  <label>Seu nome (quem vai gerir a pelada)</label><input id="c_gestor" value="${esc(r.gestor)}" placeholder="Ex.: Paulo" autocomplete="name">
+  ${login}
+  <label>Nome da pelada</label><input id="c_nome" value="${esc(r.nome)}" placeholder="Ex.: Futsal de quarta" autocomplete="off">
+  <div class="meta" style="margin:14px 0 2px;font-weight:700;color:var(--ink)">Como é o campo</div>
+  <div class="grid2"><div><label>Tipo de campo</label><select id="c_tc" onchange="tipoMudou()">${TIPOS_CAMPO.map(([t])=>`<option ${t===r.tipo?"selected":""}>${t}</option>`).join("")}</select></div>
+  <div><label>Jogadores de linha por time</label><select id="c_li" onchange="ajVagas()">${optLinha(r.linha)}</select></div></div>
+  <div class="meta" style="margin:14px 0 2px;font-weight:700;color:var(--ink)">Jogo</div>
+  <label>Local</label><input id="c_local" value="${esc(r.local)}" placeholder="Ex.: Quadra do clube">
+  <div class="grid2"><div><label>Data do 1º jogo</label><input type="date" id="c_data" value="${esc(r.data)}"></div><div><label>Horário</label><input type="time" id="c_hor" value="${esc(r.hor)}"></div></div>
+  <div class="grid2"><div><label>Vagas</label><input type="number" id="c_vagas" value="${esc(r.vagas)}" min="2" oninput="rasc.mexeuVagas=true"></div><div><label>Nº de times</label><select id="c_nt">${[2,3,4].map(n=>`<option ${String(n)===String(r.nt)?"selected":""}>${n}</option>`).join("")}</select></div></div>
+  <div class="grid2"><div><label>Mensalidade (R$)</label><input type="number" id="c_vm" value="${esc(r.vm)}" step="0.01"></div><div><label>Avulso por jogo (R$)</label><input type="number" id="c_va" value="${esc(r.va)}" step="0.01"></div></div>
+  <div class="banner" id="c_erro" style="display:none;margin:12px 0 0;background:var(--redl);color:var(--red)"></div>
+  <div class="acts"><button class="btn sec keep" onclick="inicio='menu';rasc=null;try{sessionStorage.removeItem('pelada-rasc')}catch(e){}render()">Voltar</button><button class="btn keep" id="c_ok" onclick="criarPelada()">Criar pelada</button></div></div>`;
+}
+function tipoMudou(){const d=TIPOS_CAMPO.find(x=>x[0]===$("#c_tc").value);if(d)$("#c_li").value=d[1];ajVagas()}
+function ajVagas(){if(!(rasc&&rasc.mexeuVagas))$("#c_vagas").value=(+$("#c_li").value+1)*3}
+async function criarPelada(){
+  lerRasc();const r=rasc;const erro=t=>{const e=$("#c_erro");e.innerHTML=t;e.style.display="";e.scrollIntoView({block:"center"})};
+  if(!r.gestor.trim()){erro("Informe o seu nome.");return}
+  if(!r.nome.trim()){erro("Informe o nome da pelada.");return}
+  if(FB&&!usuario){erro("Toque em <b>Entrar com Google</b> para identificar o gestor da pelada.");return}
+  const linha=Math.max(1,Math.min(10,r.linha||4));const st=blank();
+  Object.assign(st.config,{nome:r.nome.trim(),gestor:r.gestor.trim(),local:r.local.trim(),horario:r.hor||"20:00",vagas:Math.max(2,+r.vagas||(linha+1)*2),
+    nTimes:+r.nt||2,tipoCampo:r.tipo,linha,porTime:linha+1,valorMensal:+r.vm||0,valorAvulso:+r.va||0,inicioCobranca:monthKey()});
+  st.jogo.data=r.data||iso(new Date());
+  const pid=uid()+uid();let cod=null;
+  const btn=$("#c_ok");btn.disabled=true;btn.textContent="Criando…";
+  try{
+    if(FB){
+      const em=usuario.email.toLowerCase();
+      await comTempo(FB.salvarAcesso(pid,{dono:em,emails:[em],gestor:st.config.gestor}));
+      for(let i=0;i<5&&!cod;i++){const c=novoCodigo();try{await comTempo(FB.criarCodigo(c,{pid,nome:st.config.nome,dono:em}));cod=c}catch(e){if(i===4||e.code!=="permission-denied")throw e}}
+      st.config.codigo=cod;
+      const tudo=JSON.parse(JSON.stringify(st));const caixa={};CAIXA_KEYS.forEach(k=>{caixa[k]=tudo[k];delete tudo[k]});
+      await comTempo(FB.salvar(pid,tudo,caixa));
+    }else{
+      const m=codigosLocais();do{cod=novoCodigo()}while(m[cod]);m[cod]={pid,nome:st.config.nome};st.config.codigo=cod;
+      localStorage.setItem("pelada-codigos",JSON.stringify(m));
+    }
+    try{localStorage.setItem(LSK(pid),JSON.stringify(st))}catch(e){}
+  }catch(e){
+    console.warn("Criar pelada",e);btn.disabled=false;btn.textContent="Criar pelada";
+    const c=(e&&e.code)||"";
+    erro(c==="permission-denied"?"Sem permissão para criar a pelada. O dono do app precisa atualizar as <b>regras do Firestore</b> (veja o LEIAME).":c==="timeout"?"O servidor não respondeu. Confira a internet e tente de novo.":"Erro ao criar: "+esc(c||e.message||e));return;
+  }
+  lembrar({id:pid,nome:st.config.nome,codigo:cod});rasc=null;inicio="menu";try{sessionStorage.removeItem("pelada-rasc")}catch(e){}
+  await abrirPelada(pid);tab="elenco";render();
+  openSheet(`<h3>Pelada criada! 🎉</h3><div class="meta">${esc(st.config.tipoCampo)} · ${linha} de linha + goleiro (${linha+1} por time)</div>
+  <div style="text-align:center;margin:14px 0"><div class="meta">Código da pelada</div><div style="font:800 34px/1.2 ui-monospace,Menlo,monospace;letter-spacing:4px">${cod}</div>
+  <div class="meta">Os jogadores entram no app com este código (ou pelo link).</div></div>
+  <div class="acts"><button class="btn sec" onclick="copy(linkPelada('${cod}'))">🔗 Copiar link</button><button class="btn" onclick="closeSheet()">Cadastrar jogadores</button></div>`);
+}
+async function entrarCodigo(c){
+  c=String(c||"").trim().toUpperCase().replace(/\s+/g,"");if(!c){toast("Digite o código da pelada");return}
+  if(c===CODIGO_PRINCIPAL){await abrirPelada("principal");return}
+  let r=null;
+  if(FB){try{r=await comTempo(FB.lerCodigo(c),10000)}catch(e){toast("Não foi possível conferir o código: "+((e&&(e.code||e.message))||e));return}}
+  else r=codigosLocais()[c]||null;
+  if(!r||!r.pid){toast("Código não encontrado");return}
+  lembrar({id:r.pid,nome:r.nome||"Pelada",codigo:c});await abrirPelada(r.pid);
+}
+async function abrirPelada(pid){
+  closeSheet();
+  if(curPid){clearTimeout(saveTimer);if(dirty&&!saving)await flush()}
+  dirty=false;tentativas=0;
+  const info=recentes().find(x=>x.id===pid)||{};
+  curPid=pid;try{if(pid)localStorage.setItem("pelada-atual",pid);else localStorage.removeItem("pelada-atual")}catch(e){}
+  const local=pid?lsGet():null;S=local?merge(local):blank();
+  if(pid&&!local&&info.nome)S.config.nome=info.nome;
+  remotoAtual=null;remotoCaixa=null;bancoVazio=false;live=null;campoRod=null;campoProx=false;busca="";campoTime=0;tab="jogo";
+  if(FB){setSync(pid?"carregando…":"");FB.usar(pid)}
+  render();window.scrollTo(0,0);
+  if(FB)await recalcAcesso();
+}
+function sairDaPelada(){inicio="menu";abrirPelada(null)}
+function infoPelada(){
+  const cod=codigoAtual();
+  openSheet(`<h3>${esc(S.config.nome||"Pelada")}</h3><div class="meta">${esc(S.config.tipoCampo||"Futebol de campo")} · ${LINHA()} de linha + goleiro${S.config.gestor?" · gestor: "+esc(S.config.gestor):""}</div>
+  ${cod?`<div style="text-align:center;margin:14px 0"><div class="meta">Código da pelada</div><div style="font:800 30px/1.2 ui-monospace,Menlo,monospace;letter-spacing:4px">${esc(cod)}</div></div>
+  <div class="acts"><button class="btn sec" onclick="copy('${esc(cod)}')">Copiar código</button><button class="btn sec" onclick="copy(linkPelada('${esc(cod)}'))">🔗 Copiar link</button></div>`:""}
+  <button class="btn full" style="margin-top:10px" onclick="sairDaPelada()">Trocar de pelada / criar outra</button>`);
 }
 // ---------- Helpers ----------
 const $=s=>document.querySelector(s);
@@ -271,7 +418,7 @@ const P=id=>S.jogadores.find(j=>j.id===id);
 const stars=n=>"★".repeat(n)+"☆".repeat(5-n);
 function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),1800)}
 async function copy(t){try{await navigator.clipboard.writeText(t);toast("Copiado! Cole no WhatsApp")}catch(e){toast("Selecione o texto e copie")}}
-function openSheet(html){$("#sheetIn").innerHTML=html;$("#sheet").classList.add("on")}
+function openSheet(html){$("#sheetIn").innerHTML=`<button onclick="closeSheet()" aria-label="Fechar" style="float:right;border:0;background:var(--line);color:var(--ink);width:32px;height:32px;border-radius:50%;font-size:16px;cursor:pointer;margin:-4px -4px 0 8px">✕</button>`+html;$("#sheet").classList.add("on")}
 function closeSheet(){$("#sheet").classList.remove("on")}
 $("#sheet").addEventListener("click",e=>{if(e.target.id==="sheet")closeSheet()});
 function confirmar(msg,ok,label="Confirmar"){
@@ -292,7 +439,15 @@ const TABS=[["jogo","Jogo"],["times","Times"],["campo","Campo"],["placar","Placa
 function render(){
   // no modo por chegada os times são sempre recalculados a partir da ordem de chegada (evita times desatualizados)
   if((S.config.modoTimes||"chegada")==="chegada")syncTimesChegada();
-  $("#hTitle").textContent=S.config.nome||"Pelada";
+  if(!curPid){
+    const t=$("#hTitle");t.textContent="Pelada";t.onclick=null;t.style.cursor="";document.title="Pelada";
+    $("#hSub").textContent=inicio==="criar"?"criar nova pelada":"entrar ou criar uma pelada";document.body.classList.toggle("ro",RO());
+    $("#nav").innerHTML="";lerRasc();
+    $("#app").innerHTML=(window.FB_ERRO&&!FB?`<div class="banner">Versão de demonstração: os dados ficam só neste aparelho.</div>`:"")+vInicio();
+    $("#login").innerHTML=!FB?"":usuario?`<button class="hbtn" onclick="sair()" title="${esc(usuario.email)}">Sair</button>`:"";
+    return;
+  }
+  {const t=$("#hTitle");t.innerHTML=esc(S.config.nome||"Pelada")+' <span style="font-size:13px;opacity:.8">▾</span>';t.style.cursor="pointer";t.onclick=infoPelada}
   document.title=S.config.nome||"Pelada";
   $("#hSub").textContent=[fmtDate(S.jogo.data),S.config.horario,S.config.local].filter(Boolean).join(" · ")+(RO()?" · visualização":"");
   document.body.classList.toggle("ro",RO());
@@ -394,7 +549,7 @@ function sortear(){
 // Regra da chegada: times 1 e 2 = quem jogou o jogo anterior (por ordem de chegada), divididos por posição.
 // Quem não jogou o anterior só completa os times 1 e 2 se faltar gente; o resto vai para os times 3 e 4 por ordem de chegada.
 function montarChegada(){
-  const N=11; // futebol de campo: 10 de linha + goleiro
+  const N=NT(); // jogadores de linha da pelada + goleiro
   const ch=(S.jogo.chegada||[]).filter(P);const ant=new Set(S.anterior||[]);
   const idx=id=>ch.indexOf(id);
   let T1,T2,sel;
@@ -425,7 +580,7 @@ function colocarAuto(id){
   const ant=S.anterior||[];if(ant.length&&!ant.includes(id))return false;
   const F=S.jogo.fixo;const j=P(id);
   if(j.pos==="Goleiro"){const t=[0,1].filter(i=>!temGk(F[i]));if(!t.length)return false;F[t[0]].push(id);return true}
-  const ok=[0,1].filter(i=>linhaDe(F[i])<10);if(!ok.length)return false;
+  const ok=[0,1].filter(i=>linhaDe(F[i])<LINHA());if(!ok.length)return false;
   const cnt=t=>t.filter(x=>P(x)&&P(x).pos===j.pos).length;
   ok.sort((a,b)=>(linhaDe(F[a])-linhaDe(F[b]))||(cnt(F[a])-cnt(F[b]))||(forca(F[a])-forca(F[b]))||(a-b));
   F[ok[0]].push(id);return true;
@@ -439,8 +594,10 @@ function chegou(id){
 function completarComFila(limite,silencio){
   const M=montarChegada();garantirManual(M);const F=S.jogo.fixo;let fila=S.jogo.ordemResto.slice();let n=0;const max=limite==null?99:limite;
   [0,1].forEach(t=>{if(n<max&&!temGk(F[t])){const g=fila.find(x=>P(x).pos==="Goleiro");if(g){F[t].push(g);fila=fila.filter(x=>x!==g);n++}}});
-  while(n<max){const t=[0,1].filter(i=>linhaDe(F[i])<10).sort((a,b)=>linhaDe(F[a])-linhaDe(F[b]))[0];
+  while(n<max){const t=[0,1].filter(i=>linhaDe(F[i])<LINHA()).sort((a,b)=>linhaDe(F[a])-linhaDe(F[b]))[0];
     if(t==null)break;const x=fila.find(y=>P(y).pos!=="Goleiro");if(!x)break;F[t].push(x);fila=fila.filter(y=>y!==x);n++}
+  // time sem goleiro e sem goleiro na fila: entra o próximo da fila (vai para o gol)
+  [0,1].forEach(t=>{if(n<max&&!temGk(F[t])&&linhaDe(F[t])<=LINHA()&&F[t].length<NT()&&fila.length){F[t].push(fila[0]);fila=fila.slice(1);n++}});
   S.jogo.ordemResto=fila;syncTimesChegada();
   if(!silencio){commit();toast(n?n+" jogadores completaram os times 1 e 2":"Não há ninguém na fila para completar")}
   return n}
@@ -449,7 +606,7 @@ function autoCompletar(){
   if(rods().length)return;const M=montarChegada();const V=vagas12(M);if(!V)return;
   const ch=S.jogo.chegada||[];const faltam=(S.anterior||[]).filter(id=>P(id)&&!ch.includes(id)).length;
   const k=V-faltam;if(k>0)completarComFila(k,true)}
-function vagas12(M){const F=[M.T[0],M.T[1]];return F.reduce((s,t)=>s+(10-Math.min(10,linhaDe(t)))+(temGk(t)?0:1),0)}
+function vagas12(M){const F=[M.T[0],M.T[1]];return F.reduce((s,t)=>s+Math.max(0,NT()-t.filter(P).length),0)}
 // refaz os times 1 e 2 pela regra (só quando o administrador pede)
 function remontar(){confirmar("Remontar os times 1 e 2 pela regra (quem jogou o anterior primeiro, por posição)? Os times atuais e as trocas feitas serão refeitos.",()=>{
   S.jogo.fixo=null;S.jogo.ordemResto=null;const M=montarChegada();S.jogo.fixo=[M.T[0].slice(),M.T[1].slice()];syncTimesChegada();commit();toast("Times remontados")},"Remontar")}
@@ -501,7 +658,7 @@ function vChegada(){
   h+=M.T.map((t,i)=>teamCard(t,i,M,TN(i))).join("");
   if(M.espera.length)h+=`<div class="card"><h2>Próximos (fora dos 4 times)</h2><ul class="list">${M.espera.map((id,i)=>`<li><span class="rank">${i+1}</span><div class="grow name">${esc(P(id).nome)}</div></li>`).join("")}</ul></div>`;
   if(M.ch.length)h+=`<div class="card"><h2>Lista de chegada<span class="r">${M.ch.length} jogadores</span></h2><div class="meta">Use ▲▼ para corrigir a ordem.</div><ul class="list">${M.ch.map((id,i)=>`<li><span class="rank">${i+1}</span><div class="grow"><div class="name">${esc(P(id).nome)} ${bolinhas(id)}</div><div class="meta">🕒 ${hhmm((S.jogo.hora||{})[id])} · ${P(id).pos}</div></div>${M.ant.has(id)?`<span class="pill g">anterior</span>`:""}<button class="mini adm" ${i===0?"disabled":""} onclick="moverChegada('${id}',-1)">▲</button><button class="mini adm" ${i===M.ch.length-1?"disabled":""} onclick="moverChegada('${id}',1)">▼</button><button class="btn ghost" onclick="saiu('${id}')">✕</button></li>`).join("")}</ul></div>`;
-  h+=`<div class="card"><div class="meta">Futebol de campo: 11 por time (goleiro + 10 de linha, esquema 4-4-2).</div>
+  h+=`<div class="card"><div class="meta">${esc(S.config.tipoCampo||"Futebol de campo")}: ${NT()} por time (goleiro + ${LINHA()} de linha${LINHA()===10?", esquema 4-4-2":""}).</div>
     <button class="btn full keep" style="margin-top:10px" onclick="shareTimes()">Compartilhar times</button></div>`;
   return h;
 }
@@ -561,7 +718,7 @@ let campoTime=0;
 const ini=n=>n.replace(/[^\p{L}\s]/gu," ").split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase();
 function avatar(j,cor,cls="av"){return j.foto?`<img class="${cls}" src="${j.foto}" style="border-color:${cor}" alt="">`:`<div class="${cls}" style="border-color:${cor}">${esc(ini(j.nome))}</div>`}
 // formação por nº de jogadores de linha (defesa, meio, ataque); com 10 de linha = 4-4-2
-const FORM={1:[0,1,0],2:[1,0,1],3:[1,1,1],4:[2,1,1],5:[2,2,1],6:[2,2,2],7:[3,2,2],8:[3,3,2],9:[4,3,2],10:[4,4,2]};
+const FORM={1:[0,1,0],2:[1,0,1],3:[1,1,1],4:[2,0,2],5:[2,2,1],6:[2,2,2],7:[3,2,2],8:[3,3,2],9:[4,3,2],10:[4,4,2]};
 const LE="Lateral esquerdo",LD="Lateral direito",ZG="Zagueiro",VO="Volante",MC="Meio campo",AT="Atacante";
 const XS={1:[50],2:[30,70],3:[18,50,82],4:[12,37,63,88],5:[10,30,50,70,90],6:[8,25,42,58,75,92]};
 // preferência de posição para cada vaga (quanto mais cedo na lista, melhor)
@@ -573,10 +730,13 @@ function prefs(linha,k,i){
 }
 // distribui o time na metade de baixo do campo (y 70-140); o adversário é espelhado
 function escalar(ids,gkId){
-  ids=ids.filter(P);const gk=gkId&&ids.includes(gkId)?gkId:ids.find(id=>P(id).pos==="Goleiro");
+  ids=ids.filter(P);let gk=gkId&&ids.includes(gkId)?gkId:ids.find(id=>P(id).pos==="Goleiro");
+  // time sem goleiro e com mais gente do que cabe na linha: o último a chegar vai para o gol (dá para trocar com dois toques)
+  if(!gk&&ids.length>LINHA()){const ch=S.jogo.chegada||[];const pos=id=>{const i=ch.indexOf(id);return i<0?-1:i};gk=ids.slice().sort((a,b)=>pos(b)-pos(a))[0]}
   const lin=ids.filter(id=>id!==gk);const n=lin.length;
-  let f=[4,4,2];if(n>10){f=[4,4+(n-10)-Math.floor((n-10)/2),2+Math.floor((n-10)/2)]}
-  const Y={d:112,m:96,a:81};const slots=[];
+  const L=LINHA();let f=(FORM[L]||[4,4,2]).slice();if(n>L){const e=n-L;f=[f[0],f[1]+e-Math.floor(e/2),f[2]+Math.floor(e/2)]}
+  // em campos menores (até 6 de linha) o time fica mais recuado, para os atacantes dos dois times não se encostarem no meio
+  const Y=LINHA()<=6?{d:112,m:101,a:90}:{d:112,m:96,a:81};const slots=[];
   [["d",f[0]],["m",f[1]],["a",f[2]]].forEach(([l,k])=>{const xs=XS[k]||XS[6];for(let i=0;i<k;i++)slots.push({l,x:xs[i],y:Y[l]+(l==="m"&&k>=4&&(i===0||i===k-1)?-4:0),pref:prefs(l,k,i)})});
   const pairs=[];slots.forEach((s,si)=>lin.forEach((id,pi)=>{const c=s.pref.indexOf(P(id).pos);pairs.push([c<0?9:c,-P(id).nivel,si,id])}));
   pairs.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const usedS=new Set,usedP=new Set,out=[];
@@ -695,7 +855,7 @@ function filaPrioridade(excl){
     .sort((a,b)=>a.j-b.j||a.u-b.u||a.c-b.c).map(x=>x.id);
 }
 function desafiante(excl){
-  const N=11;const f=filaPrioridade(excl);
+  const N=NT();const f=filaPrioridade(excl);
   const gk=f.find(id=>P(id).pos==="Goleiro");
   const lin=f.filter(id=>id!==gk&&P(id).pos!=="Goleiro");
   const outrosGk=f.filter(id=>id!==gk&&P(id).pos==="Goleiro");
@@ -704,27 +864,29 @@ function desafiante(excl){
   const pegaLinha=lin.length>=N-(gk?1:0)?lin.slice(0,N-(gk?1:0)):linha.slice(0,N-(gk?1:0));
   return [...(gk?[gk]:[]),...pegaLinha];
 }
-function iniciarJogos(){
+function iniciarJogos(fica){
   if(!S.jogo.fixo)S.jogo.fixo=[[],[]];completarComFila(null,true);
   const M=montarChegada();if(!M.T[0].length||!M.T[1].length){toast("Monte os times 1 e 2 primeiro");return}
   S.jogo.fixo=[M.T[0].slice(),M.T[1].slice()];S.jogo.gk=S.jogo.gk||{};
   if(S.jogo.gk.t0)S.jogo.gk.r1a=S.jogo.gk.t0;if(S.jogo.gk.t1)S.jogo.gk.r1b=S.jogo.gk.t1;
-  S.jogo.rodadas=[{n:1,a:{ids:M.T[0].slice(),cor:0,nome:"Time 1"},b:{ids:M.T[1].slice(),cor:1,nome:"Time 2"},venc:null,ini:Date.now()}];
-  campoRod=null;tab="campo";commit();toast("1º jogo começou!");
+  S.jogo.rodadas=[{n:1,a:{ids:M.T[0].slice(),cor:0,nome:"Time 1"},b:{ids:M.T[1].slice(),cor:1,nome:"Time 2"},venc:null,ini:Date.now(),gols:[]}];
+  S.jogo.crono={acum:0,ini:Date.now()};live=null;
+  campoRod=null;if(!fica)tab="campo";commit();toast("1º jogo começou! Cronômetro ligado");
 }
 function vencedor(lado){
   const r=rodAtual();if(!r||r.venc)return;
   r.venc=lado;r.fim=Date.now();const W=r[lado];
+  {const pa=rodPartida(r);pa.id=uid();pa.gols=(r.gols||[]).map(g=>Object.assign({},g));S.partidas.push(pa);r.pid=pa.id}
   const chal=desafiante(W.ids);const n=r.n+1;S.jogo.gk=S.jogo.gk||{};
   const gW=S.jogo.gk["r"+r.n+lado];if(gW&&W.ids.includes(gW))S.jogo.gk["r"+n+lado]=gW;
   const fica={ids:W.ids.slice(),cor:W.cor,nome:W.nome},entra={ids:chal,cor:1-W.cor,nome:"Time "+(r.n+2)};
-  rods().push(lado==="a"?{n,a:fica,b:entra,venc:null,ini:Date.now(),lado:1}:{n,a:entra,b:fica,venc:null,ini:Date.now(),lado:1});
+  rods().push(lado==="a"?{n,a:fica,b:entra,venc:null,ini:Date.now(),lado:1,gols:[]}:{n,a:entra,b:fica,venc:null,ini:Date.now(),lado:1,gols:[]});
   S.jogo.crono={acum:0,ini:null};campoRod=null;campoProx=false;commit();toast(`${W.nome} venceu · ${n}º jogo: ${W.nome} x Time ${r.n+2}`);
 }
 function desfazerResultado(){
   const R=rods();const r=rodAtual();if(!r)return;
   confirmar(R.length>1?"Desfazer o resultado do "+(R.length-1)+"º jogo? O "+R.length+"º jogo será apagado.":"Voltar para antes do 1º jogo?",()=>{
-    if(R.length>1){R.pop();const p=rodAtual();p.venc=null;delete p.fim}else S.jogo.rodadas=[];
+    if(R.length>1){R.pop();const p=rodAtual();p.venc=null;delete p.fim;if(p.pid){S.partidas=S.partidas.filter(x=>x.id!==p.pid);delete p.pid}}else S.jogo.rodadas=[];
     campoRod=null;commit()},"Desfazer");
 }
 const nomeLado=s=>`${s.nome} (${TEAM_COLORS[s.cor][0]})`;
@@ -798,6 +960,7 @@ function vRodada(){
     ${linhaBot}
     ${r.venc?`<div class="banner" style="background:var(--gl);color:var(--g);margin-top:8px">🏆 ${r.n}º jogo: venceu <b>${esc(nomeLado(r[r.venc]))}</b></div>`:""}
     ${prev?"":`<div style="margin-top:6px">${atual?vCrono():""}</div>`}
+    ${!prev&&atual&&!r.venc?`<div class="card" style="margin-top:8px;text-align:center"><div class="meta">Placar do ${r.n}º jogo</div><div style="font-size:24px;font-weight:800">${esc(r.a.nome)} ${golsLado(r,0)} × ${golsLado(r,1)} ${esc(r.b.nome)}</div><button class="btn full" style="margin-top:8px" onclick="go('placar')">⚽ Marcar gol / passe</button></div>`:""}
     ${!prev&&atual&&!r.venc?`<div class="card adm" style="margin-top:8px"><h2>Quem venceu o ${r.n}º jogo?</h2>
       <div class="row"><button class="btn grow" style="background:${TEAM_COLORS[r.a.cor][1]}" onclick="vencedor('a')">${esc(nomeLado(r.a))}</button><button class="btn grow" style="background:${TEAM_COLORS[r.b.cor][1]}" onclick="vencedor('b')">${esc(nomeLado(r.b))}</button></div>
       <div class="note">Empate? Toque no time que continua em campo.</div></div>`:""}
@@ -861,7 +1024,7 @@ function vCrono(){const rodando=!!(S.jogo.crono||{}).ini;
 setInterval(()=>{const el=document.getElementById("crono");if(el)el.textContent=fmtCrono()},500);
 // ---------- Prévia dos próximos times durante os jogos ----------
 let campoProx=false;
-function montarDe(f){const N=11;const gk=f.find(id=>P(id).pos==="Goleiro");
+function montarDe(f){const N=NT();const gk=f.find(id=>P(id).pos==="Goleiro");
   const lin=f.filter(id=>id!==gk&&P(id).pos!=="Goleiro");const outros=f.filter(id=>id!==gk&&P(id).pos==="Goleiro");
   const L=N-(gk?1:0);const pega=lin.length>=L?lin.slice(0,L):[...lin,...outros].sort((a,b)=>f.indexOf(a)-f.indexOf(b)).slice(0,L);
   return [...(gk?[gk]:[]),...pega]}
@@ -911,69 +1074,121 @@ function vHistorico(){
   <div class="note">Toque numa data para ver a lista e copiar, compartilhar ou exportar.</div></div>`;
 }
 
-// ---------- Corrigir gols (remover ou trocar o goleador) ----------
-function golRef(src,i){if(src==="live")return live&&live.gols[i]?{g:live.gols[i],arr:live.gols,p:{data:S.jogo.data,a:live.a,b:live.b}}:null;
+// ---------- Gols e passes (partida livre e jogos do dia) ----------
+// partida do rodízio: times "a"=0 e "b"=1, com nomes e jogadores guardados na própria partida
+const ptNome=(p,t)=>p.rod?(t===0?p.na:p.nb):TN(t);
+const ptRoster=(p,t)=>((p.rod?(t===0?p.ia:p.ib):S.times[t])||[]).filter(P);
+const golsLado=(r,t)=>(r.gols||[]).filter(x=>x.t===t).length;
+function rodPartida(r){return{rod:true,data:S.jogo.data,n:r.n,a:0,b:1,na:nomeLado(r.a),nb:nomeLado(r.b),ia:r.a.ids.slice(),ib:r.b.ids.slice(),gols:r.gols||(r.gols=[])}}
+function todosGols(){const L=[];S.partidas.forEach(p=>p.gols.forEach(g=>L.push(g)));const r=rodAtual();if(r&&!r.venc&&(S.config.modoTimes||"chegada")==="chegada")(r.gols||[]).forEach(g=>L.push(g));return L}
+function golRef(src,i){
+  if(src==="live")return live&&live.gols[i]?{g:live.gols[i],arr:live.gols,p:{data:S.jogo.data,a:live.a,b:live.b}}:null;
+  if(src==="rod"){const r=rodAtual();return r&&r.gols&&r.gols[i]?{g:r.gols[i],arr:r.gols,p:rodPartida(r)}:null}
   const p=S.partidas.find(x=>x.id===src);return p&&p.gols[i]?{g:p.gols[i],arr:p.gols,p}:null}
 function salvarGols(src){if(src==="live")render();else commit()}
+const nomeJ=id=>id&&P(id)?P(id).nome:"";
+function txtGol(g){return "⚽ "+esc(nomeJ(g.j)||"Gol contra / outro")+(g.ass&&P(g.ass)?` <span class="meta">· passe de ${esc(P(g.ass).nome)}</span>`:"")}
+// marcar gol: escolhe o autor e depois quem deu o passe
+function marcarGol(src,t,j){
+  if(RO())return;
+  if(!j){registrarGol(src,t,"","");return}
+  const roster=(src==="rod"?ptRoster(rodPartida(rodAtual()),t):(S.times[t]||[]).filter(P)).filter(x=>x!==j);
+  openSheet(`<h3>⚽ Gol de ${esc(P(j).nome)}</h3><div class="meta">Quem deu o passe?</div>
+  <ul class="list" style="max-height:55vh;overflow:auto;margin-top:6px">${roster.map(x=>`<li onclick="registrarGol('${src}',${t},'${j}','${x}')" style="cursor:pointer">${avatar(P(x),"#999","av sm")}<div class="grow"><div class="name">${esc(P(x).nome)}</div><div class="meta">${P(x).pos}</div></div><span class="pill g">deu o passe</span></li>`).join("")}</ul>
+  <div class="acts"><button class="btn sec" onclick="registrarGol('${src}',${t},'${j}','')">Sem passe / não sei</button></div>`);
+}
+function registrarGol(src,t,j,a){
+  closeSheet();const g={t,j:j||"",ass:a||""};
+  if(src==="rod"){const r=rodAtual();if(!r||r.venc)return;(r.gols=r.gols||[]).push(g);commit()}else{if(!live)return;live.gols.push(g);render()}
+  toast(j?"Gol de "+P(j).nome+(a?" · passe de "+P(a).nome:""):"Gol contra / outro")}
+function trocarPasse(src,i,jid){const r=golRef(src,i);if(!r)return;
+  const roster=ptRoster(r.p,r.g.t).filter(x=>x!==r.g.j);
+  openSheet(`<h3>Quem deu o passe?</h3><div class="meta">${txtGol(r.g)}</div>
+  <ul class="list" style="max-height:55vh;overflow:auto;margin-top:6px">${roster.map(x=>`<li onclick="setPasse('${src}',${i},'${x}','${jid||""}')" style="cursor:pointer">${avatar(P(x),"#999","av sm")}<div class="grow name">${esc(P(x).nome)}</div><span class="pill g">${x===r.g.ass?"atual":"deu o passe"}</span></li>`).join("")}</ul>
+  <div class="acts"><button class="btn sec" onclick="setPasse('${src}',${i},'','${jid||""}')">Sem passe</button></div>`)}
+function setPasse(src,i,a,jid){const r=golRef(src,i);if(!r)return;r.g.ass=a||"";closeSheet();salvarGols(src);toast(a?"Passe de "+P(a).nome:"Gol sem passe");if(jid)setTimeout(()=>golsDe(jid),50)}
 function remGol(src,i,jid){const r=golRef(src,i);if(!r)return;
-  confirmar(`Remover o gol de ${r.g.j&&P(r.g.j)?P(r.g.j).nome:"outro"} (${TN(r.g.t)})?`,()=>{r.arr.splice(i,1);salvarGols(src);toast("Gol removido");if(jid)setTimeout(()=>golsDe(jid),50)},"Remover")}
+  confirmar(`Remover o gol de ${nomeJ(r.g.j)||"outro"} (${ptNome(r.p,r.g.t)})?`,()=>{r.arr.splice(i,1);salvarGols(src);toast("Gol removido");if(jid)setTimeout(()=>golsDe(jid),50)},"Remover")}
 function trocarGol(src,i,jid){const r=golRef(src,i);if(!r)return;
-  const time=(S.times[r.g.t]||[]).filter(P);const outros=S.jogadores.filter(j=>!time.includes(j.id)).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")).map(j=>j.id);
+  const time=ptRoster(r.p,r.g.t);const outros=S.jogadores.filter(j=>!time.includes(j.id)).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")).map(j=>j.id);
   const item=x=>`<li onclick="setGol('${src}',${i},'${x}','${jid||""}')" style="cursor:pointer" data-n="${esc(normNome(P(x).nome))}">${avatar(P(x),"#999","av sm")}<div class="grow"><div class="name">${esc(P(x).nome)}</div><div class="meta">${P(x).pos}</div></div><span class="pill g">é dele</span></li>`;
-  openSheet(`<h3>Quem fez o gol?</h3><div class="meta">Gol do ${esc(TN(r.g.t))} · hoje marcado para ${esc(r.g.j&&P(r.g.j)?P(r.g.j).nome:"outro")}</div>
+  openSheet(`<h3>Quem fez o gol?</h3><div class="meta">Gol do ${esc(ptNome(r.p,r.g.t))} · hoje marcado para ${esc(nomeJ(r.g.j)||"outro")}</div>
   <input placeholder="Buscar…" style="margin-top:8px" oninput="const q=normNome(this.value);document.querySelectorAll('#golL li').forEach(li=>li.style.display=li.dataset.n.includes(q)?'':'none')">
   <div id="golL" style="max-height:55vh;overflow:auto;margin-top:6px">
-  ${time.length?`<div class="meta" style="margin:8px 0 2px;font-weight:700;color:var(--ink)">${esc(TN(r.g.t))}</div><ul class="list">${time.map(item).join("")}</ul>`:""}
+  ${time.length?`<div class="meta" style="margin:8px 0 2px;font-weight:700;color:var(--ink)">${esc(ptNome(r.p,r.g.t))}</div><ul class="list">${time.map(item).join("")}</ul>`:""}
   <div class="meta" style="margin:12px 0 2px;font-weight:700;color:var(--ink)">Outros jogadores</div><ul class="list">${outros.map(item).join("")}</ul></div>
-  <div class="acts"><button class="btn sec" onclick="closeSheet()">Cancelar</button><button class="btn sec" onclick="setGol('${src}',${i},'','${jid||""}')">Gol contra / outro</button></div>`);
+  <div class="acts"><button class="btn sec" onclick="setGol('${src}',${i},'','${jid||""}')">Gol contra / outro</button></div>`);
 }
-function setGol(src,i,nov,jid){const r=golRef(src,i);if(!r)return;r.g.j=nov||"";closeSheet();salvarGols(src);toast("Gol passado para "+(nov?P(nov).nome:"gol contra/outro"));if(jid&&jid!==nov)setTimeout(()=>golsDe(jid),50)}
+function setGol(src,i,nov,jid){const r=golRef(src,i);if(!r)return;r.g.j=nov||"";if(r.g.ass===nov)r.g.ass="";closeSheet();salvarGols(src);toast("Gol passado para "+(nov?P(nov).nome:"gol contra/outro"));if(jid&&jid!==nov)setTimeout(()=>golsDe(jid),50)}
 function golsDe(jid){
   if(RO())return;const itens=[];
   S.partidas.forEach(p=>p.gols.forEach((g,i)=>{if(g.j===jid)itens.push({src:p.id,i,p})}));
+  {const r=rodAtual();if(r&&!r.venc)(r.gols||[]).forEach((g,i)=>{if(g.j===jid)itens.push({src:"rod",i,p:rodPartida(r)})})}
   if(!itens.length){closeSheet();return}
-  openSheet(`<h3>Gols de ${esc(P(jid).nome)}</h3><div class="meta">${itens.length} ${itens.length===1?"gol":"gols"} · escolha o gol para remover ou trocar o goleador</div>
-  <ul class="list" style="max-height:55vh;overflow:auto;margin-top:6px">${itens.map(x=>`<li><div class="grow"><div class="name">${fmtDate(x.p.data)} · ${esc(TN(x.p.a))} x ${esc(TN(x.p.b))}</div><div class="meta">gol do ${esc(TN(x.p.gols[x.i].t))}</div></div>
-    <button class="btn sec" style="padding:6px 10px;font-size:13px" onclick="trocarGol('${x.src}',${x.i},'${jid}')">Trocar</button><button class="btn danger" style="padding:6px 10px;font-size:13px" onclick="remGol('${x.src}',${x.i},'${jid}')">Remover</button></li>`).join("")}</ul>
+  openSheet(`<h3>Gols de ${esc(P(jid).nome)}</h3><div class="meta">${itens.length} ${itens.length===1?"gol":"gols"} · escolha o gol para remover, trocar o goleador ou o passe</div>
+  <ul class="list" style="max-height:55vh;overflow:auto;margin-top:6px">${itens.map(x=>{const g=x.p.gols[x.i];return `<li style="flex-wrap:wrap"><div class="grow"><div class="name">${fmtDate(x.p.data)} · ${esc(ptNome(x.p,x.p.a))} x ${esc(ptNome(x.p,x.p.b))}${x.src==="rod"?" (em andamento)":""}</div><div class="meta">gol do ${esc(ptNome(x.p,g.t))}${g.ass&&P(g.ass)?" · passe de "+esc(P(g.ass).nome):""}</div></div>
+    <button class="btn sec" style="padding:6px 10px;font-size:13px" onclick="trocarPasse('${x.src}',${x.i},'${jid}')">Passe</button><button class="btn sec" style="padding:6px 10px;font-size:13px" onclick="trocarGol('${x.src}',${x.i},'${jid}')">Trocar</button><button class="btn danger" style="padding:6px 10px;font-size:13px" onclick="remGol('${x.src}',${x.i},'${jid}')">Remover</button></li>`}).join("")}</ul>
   <div class="acts"><button class="btn sec" onclick="closeSheet()">Fechar</button></div>`);
 }
 let _tapA={id:null,t:0};
 function tapArt(id){const now=Date.now();if(_tapA.id===id&&now-_tapA.t<450){_tapA={id:null,t:0};golsDe(id)}else _tapA={id,t:now}}
+function listaGols(src,gols,nomeT){
+  return gols.length?`<div class="meta" style="margin:10px 0 2px;font-weight:700;color:var(--ink)">Gols desta partida</div><ul class="list">${gols.map((x,i)=>`<li style="flex-wrap:wrap"><span class="rank">${i+1}</span><div class="grow"><div class="name">${txtGol(x)}</div><div class="meta">${esc(nomeT(x.t))}</div></div><span class="adm" style="display:flex;gap:4px">${x.j?`<button class="btn sec" style="padding:6px 10px;font-size:13px" onclick="trocarPasse('${src}',${i})">Passe</button>`:""}<button class="btn sec" style="padding:6px 10px;font-size:13px" onclick="trocarGol('${src}',${i})">Trocar</button><button class="btn danger" style="padding:6px 10px;font-size:13px" onclick="remGol('${src}',${i})">Remover</button></span></li>`).join("")}</ul>`:"";
+}
+const btnGol=(src,t,id,nome)=>`<button class="btn sec full" style="margin-bottom:6px;font-weight:500;padding:8px" onclick="marcarGol('${src}',${t},'${id}')">⚽ ${esc(nome)}</button>`;
 
 // ---------- Placar ----------
+function vPlacarRod(r){
+  const cA=TEAM_COLORS[r.a.cor][1],cB=TEAM_COLORS[r.b.cor][1];
+  return `<div class="card"><h2>${r.n}º jogo em andamento</h2>${vCrono()}
+   <div class="score"><div><small style="color:${TXT_COR[cA]}">${esc(nomeLado(r.a))}</small>${golsLado(r,0)}</div>×<div><small style="color:${TXT_COR[cB]}">${esc(nomeLado(r.b))}</small>${golsLado(r,1)}</div></div>
+   <div class="grid2">${[["a",0],["b",1]].map(([s,t])=>`<div><label>Gol do ${esc(r[s].nome)}</label>${r[s].ids.filter(P).map(id=>btnGol("rod",t,id,P(id).nome)).join("")}${btnGol("rod",t,"","Gol contra/outro")}</div>`).join("")}</div>
+   ${listaGols("rod",r.gols||[],t=>t===0?nomeLado(r.a):nomeLado(r.b))}
+   <div class="adm" style="margin-top:12px"><div class="meta" style="font-weight:700;color:var(--ink);margin-bottom:6px">Fim do ${r.n}º jogo — quem venceu?</div>
+   <div class="row"><button class="btn grow" style="background:${cA}" onclick="vencedor('a')">${esc(nomeLado(r.a))}</button><button class="btn grow" style="background:${cB}" onclick="vencedor('b')">${esc(nomeLado(r.b))}</button></div>
+   <div class="note">Empate? Toque no time que continua em campo. O próximo jogo começa com o cronômetro zerado.</div></div></div>`;
+}
 function vPlacar(){
   let h=vHistorico();
-  if(live){
+  const ch=(S.config.modoTimes||"chegada")==="chegada";
+  if(ch){
+    const r=rodAtual();
+    if(r&&!r.venc)h+=vPlacarRod(r);
+    else if(!rods().length){const M=montarChegada();
+      h+=M.T[0].length&&M.T[1].length?`<div class="card"><h2>Nova partida</h2><div class="meta">O 1º jogo é Time 1 x Time 2 (mesmo botão da aba Campo). O cronômetro começa junto.</div><button class="btn full" style="margin-top:10px" onclick="iniciarJogos(true)">▶ Iniciar 1º jogo (Time 1 x Time 2)</button></div>`
+        :`<div class="card empty">Monte os times 1 e 2 para começar.<br><br><button class="btn" onclick="go('times')">Ir para Times</button></div>`}
+  }else if(live){
     const A=live.a,B=live.b;const cA=TEAM_COLORS[A],cB=TEAM_COLORS[B];
     const g=k=>live.gols.filter(x=>x.t===k).length;
     const roster=k=>(S.times[k]||[]).filter(P);
     h+=`<div class="card"><h2>Partida em andamento</h2>${vCrono()}
      <div class="score"><div><small style="color:${cA[1]}">${TN(A)}</small>${g(A)}</div>×<div><small style="color:${cB[1]}">${TN(B)}</small>${g(B)}</div></div>
-     <div class="grid2">${[A,B].map(k=>`<div><label>Gol do ${TN(k)}</label>${roster(k).map(id=>`<button class="btn sec full" style="margin-bottom:6px;font-weight:500;padding:8px" onclick="gol(${k},'${id}')">⚽ ${esc(P(id).nome)}</button>`).join("")}<button class="btn sec full" style="font-weight:500;padding:8px" onclick="gol(${k},'')">⚽ Gol contra/outro</button></div>`).join("")}</div>
-     ${live.gols.length?`<div class="meta" style="margin:10px 0 2px;font-weight:700;color:var(--ink)">Gols desta partida</div><ul class="list">${live.gols.map((x,i)=>`<li><span class="rank">${i+1}</span><div class="grow"><div class="name">⚽ ${esc(x.j&&P(x.j)?P(x.j).nome:"Gol contra / outro")}</div><div class="meta">${esc(TN(x.t))}</div></div><button class="btn sec" style="padding:6px 10px;font-size:13px" onclick="trocarGol('live',${i})">Trocar</button><button class="btn danger" style="padding:6px 10px;font-size:13px" onclick="remGol('live',${i})">Remover</button></li>`).join("")}</ul>`:""}
+     <div class="grid2">${[A,B].map(k=>`<div><label>Gol do ${TN(k)}</label>${roster(k).map(id=>btnGol("live",k,id,P(id).nome)).join("")}${btnGol("live",k,"","Gol contra/outro")}</div>`).join("")}</div>
+     ${listaGols("live",live.gols,t=>TN(t))}
      <div class="acts"><button class="btn sec" onclick="live=null;render()">Descartar</button><button class="btn" onclick="fimPartida()">Fim de jogo</button></div></div>`;
   }else{
     if(S.times.length>=2){
       h+=`<div class="card"><h2>Nova partida</h2><div class="grid2">
         <div><label>Time A</label><select id="pa">${S.times.map((_,i)=>`<option value="${i}">${TN(i)}</option>`).join("")}</select></div>
         <div><label>Time B</label><select id="pb">${S.times.map((_,i)=>`<option value="${i}" ${i==1?"selected":""}>${TN(i)}</option>`).join("")}</select></div></div>
-        <button class="btn full" style="margin-top:10px" onclick="iniciar()">Começar partida</button></div>`;
+        <button class="btn full" style="margin-top:10px" onclick="iniciar()">▶ Começar partida</button><div class="note">O cronômetro começa junto.</div></div>`;
     }else h+=`<div class="card empty">Sorteie os times para registrar partidas.<br><br><button class="btn" onclick="go('times')">Ir para Times</button></div>`;
   }
-  // artilharia
-  const gols={};S.partidas.forEach(p=>p.gols.forEach(x=>{if(x.j)gols[x.j]=(gols[x.j]||0)+1}));
-  const art=Object.entries(gols).filter(([id])=>P(id)).sort((a,b)=>b[1]-a[1]).slice(0,10);
-  h+=`<div class="card"><h2>🏆 Artilharia<span class="r">${S.partidas.length} partidas</span></h2>${art.length?`<ul class="list">${art.map(([id,n],i)=>`<li onclick="tapArt('${id}')" ondblclick="golsDe('${id}')" style="cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation"><span class="rank">${i+1}</span><div class="grow name">${esc(P(id).nome)}</div><b>${n}</b></li>`).join("")}</ul><div class="note adm">Dois toques no artilheiro para remover um gol ou trocar o goleador.</div>`:`<div class="empty">Nenhum gol registrado.</div>`}</div>`;
+  // artilharia e passes (inclui o jogo em andamento)
+  const G=todosGols();const gols={},pas={};G.forEach(x=>{if(x.j)gols[x.j]=(gols[x.j]||0)+1;if(x.ass)pas[x.ass]=(pas[x.ass]||0)+1});
+  const top=o=>Object.entries(o).filter(([id])=>P(id)).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  const art=top(gols),ass=top(pas);
+  h+=`<div class="card"><h2>🏆 Artilharia<span class="r">${S.partidas.length} partidas</span></h2>${art.length?`<ul class="list">${art.map(([id,n],i)=>`<li onclick="tapArt('${id}')" ondblclick="golsDe('${id}')" style="cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation"><span class="rank">${i+1}</span><div class="grow name">${esc(P(id).nome)}</div><b>${n}</b></li>`).join("")}</ul><div class="note adm">Dois toques no artilheiro para remover um gol, trocar o goleador ou o passe.</div>`:`<div class="empty">Nenhum gol registrado.</div>`}</div>`;
+  h+=`<div class="card"><h2>🎯 Passes para gol</h2>${ass.length?`<ul class="list">${ass.map(([id,n],i)=>`<li><span class="rank">${i+1}</span><div class="grow name">${esc(P(id).nome)}</div><b>${n}</b></li>`).join("")}</ul>`:`<div class="empty">Nenhum passe registrado.</div>`}</div>`;
   const pres=Object.entries(S.presencas).filter(([id])=>P(id)).sort((a,b)=>b[1]-a[1]).slice(0,10);
   h+=`<div class="card"><h2>📅 Mais presentes<span class="r">${S.jogos.length} jogos</span></h2>${pres.length?`<ul class="list">${pres.map(([id,n],i)=>`<li><span class="rank">${i+1}</span><div class="grow name">${esc(P(id).nome)}</div><b>${n}</b></li>`).join("")}</ul>`:`<div class="empty">Conta ao encerrar cada jogo.</div>`}</div>`;
   if(S.partidas.length){
-    h+=`<div class="card"><h2>Últimas partidas</h2><ul class="list">${S.partidas.slice(-8).reverse().map(p=>{const ga=p.gols.filter(x=>x.t===p.a).length,gb=p.gols.filter(x=>x.t===p.b).length;return`<li><div class="grow"><div class="name">${TN(p.a)} ${ga} × ${gb} ${TN(p.b)}</div><div class="meta">${fmtDate(p.data)}</div></div><button class="btn ghost" onclick="delPartida('${p.id}')">remover</button></li>`}).join("")}</ul></div>`;
+    h+=`<div class="card"><h2>Últimas partidas</h2><ul class="list">${S.partidas.slice(-8).reverse().map(p=>{const ga=p.gols.filter(x=>x.t===p.a).length,gb=p.gols.filter(x=>x.t===p.b).length;return`<li><div class="grow"><div class="name">${esc(ptNome(p,p.a))} ${ga} × ${gb} ${esc(ptNome(p,p.b))}</div><div class="meta">${fmtDate(p.data)}${p.rod?" · "+p.n+"º jogo":""}</div></div><button class="btn ghost" onclick="delPartida('${p.id}')">remover</button></li>`}).join("")}</ul></div>`;
   }
   return h;
 }
-function iniciar(){const a=+$("#pa").value,b=+$("#pb").value;if(a===b){toast("Escolha times diferentes");return}live={a,b,gols:[]};S.jogo.crono={acum:0,ini:Date.now()};commit()}
-function gol(t,j){live.gols.push({t,j});render()}
-function fimPartida(){S.partidas.push({id:uid(),data:S.jogo.data,a:live.a,b:live.b,gols:live.gols});live=null;commit();toast("Partida salva")}
+function iniciar(){const a=+$("#pa").value,b=+$("#pb").value;if(a===b){toast("Escolha times diferentes");return}live={a,b,gols:[]};S.jogo.crono={acum:0,ini:Date.now()};commit();toast("Partida começou! Cronômetro ligado")}
+function fimPartida(){S.partidas.push({id:uid(),data:S.jogo.data,a:live.a,b:live.b,gols:live.gols});live=null;const c=S.jogo.crono||{};if(c.ini){c.acum=(c.acum||0)+Date.now()-c.ini;c.ini=null}commit();toast("Partida salva")}
 function delPartida(id){confirmar("Remover esta partida?",()=>{S.partidas=S.partidas.filter(p=>p.id!==id);commit()},"Remover")}
 
 // ---------- Caixa ----------
@@ -1139,18 +1354,32 @@ try{
   const app=initializeApp(firebaseConfig);
   const db=fs.initializeFirestore(app,{localCache:fs.persistentLocalCache()});
   const auth=au.getAuth(app);
-  const rEstado=fs.doc(db,"pelada","estado"),rCaixa=fs.doc(db,"pelada","caixa"),rAdm=fs.doc(db,"acesso","admins");
-  let unsubCaixa=null;
+  // pelada original: pelada/estado e pelada/caixa (não mudam). Novas peladas: peladas/{id} e caixas/{id};
+  // código -> pelada em codigos/{CODIGO}; administradores de cada nova pelada em acessos/{id}
+  const refs=p=>p==="principal"?{e:fs.doc(db,"pelada","estado"),c:fs.doc(db,"pelada","caixa")}:{e:fs.doc(db,"peladas",p),c:fs.doc(db,"caixas",p)};
+  const rAdm=fs.doc(db,"acesso","admins");
+  let pid="principal",unsubEstado=null,unsubCaixa=null,cbEstado=null,errEstado=null,cbCaixa=null;
   const ler=s=>{if(!s.exists())return null;const d=s.data();if(typeof d.json==="string"){try{return JSON.parse(d.json)}catch(e){return null}}return d};
+  const subE=()=>{if(unsubEstado)unsubEstado();unsubEstado=null;if(!cbEstado||!pid)return;const p=pid;
+    unsubEstado=fs.onSnapshot(refs(p).e,s=>{if(p===pid)cbEstado({existe:s.exists(),dados:ler(s),pendente:s.metadata.hasPendingWrites})},e=>{if(p===pid&&errEstado)errEstado(e)})};
+  const subC=()=>{if(unsubCaixa)unsubCaixa();unsubCaixa=null;if(!cbCaixa||!pid)return;const p=pid;
+    unsubCaixa=fs.onSnapshot(refs(p).c,s=>{if(p===pid)cbCaixa(ler(s))},()=>{})};
   window.FB_API={
-    ouvirEstado:(cb,err)=>fs.onSnapshot(rEstado,s=>cb({existe:s.exists(),dados:ler(s),pendente:s.metadata.hasPendingWrites}),err),
-    ouvirCaixa:cb=>{if(unsubCaixa)unsubCaixa();unsubCaixa=fs.onSnapshot(rCaixa,s=>cb(ler(s)),()=>{})},
-    salvar:async(estado,caixa)=>{await fs.setDoc(rEstado,{json:JSON.stringify(estado),em:Date.now()});await fs.setDoc(rCaixa,{json:JSON.stringify(caixa),em:Date.now()})},
+    usar:p=>{pid=p;if(!p){if(unsubEstado)unsubEstado();unsubEstado=null;if(unsubCaixa)unsubCaixa();unsubCaixa=null;return}subE();subC()},
+    pararCaixa:()=>{if(unsubCaixa)unsubCaixa();unsubCaixa=null;cbCaixa=null},
+    ouvirEstado:(cb,err)=>{cbEstado=cb;errEstado=err;subE()},
+    ouvirCaixa:cb=>{cbCaixa=cb;subC()},
+    salvar:async(p,estado,caixa)=>{const r=refs(p);await fs.setDoc(r.e,{json:JSON.stringify(estado),em:Date.now()});await fs.setDoc(r.c,{json:JSON.stringify(caixa),em:Date.now()})},
+    lerAcesso:async p=>{const s=await fs.getDoc(fs.doc(db,"acessos",p));return s.exists()?s.data():null},
+    salvarAcesso:(p,a)=>fs.setDoc(fs.doc(db,"acessos",p),a),
+    lerCodigo:async c=>{const s=await fs.getDoc(fs.doc(db,"codigos",c));return s.exists()?s.data():null},
+    criarCodigo:(c,d)=>fs.setDoc(fs.doc(db,"codigos",c),d),
+    apagar:async p=>{if(p==="principal")return;const r=refs(p);await fs.deleteDoc(r.e);await fs.deleteDoc(r.c)},
     lerAdmins:async()=>{const s=await fs.getDoc(rAdm);return s.exists()?s.data():null},
     salvarAdmins:a=>fs.setDoc(rAdm,a),
     entrar:async()=>{const p=new au.GoogleAuthProvider();try{await au.signInWithPopup(auth,p)}catch(e){if(e.code==="auth/popup-blocked"||e.code==="auth/operation-not-supported-in-this-environment")await au.signInWithRedirect(auth,p);else throw e}},
     sair:()=>au.signOut(auth),
-    aoLogar:cb=>au.onAuthStateChanged(auth,u=>{if(!u&&unsubCaixa){unsubCaixa();unsubCaixa=null}cb(u)})
+    aoLogar:cb=>au.onAuthStateChanged(auth,u=>{if(!u){if(unsubCaixa)unsubCaixa();unsubCaixa=null;cbCaixa=null}cb(u)})
   };
   window.FB_PRONTO=true;window.dispatchEvent(new Event("fb-pronto"));
 }catch(e){console.warn("Firebase:",e);window.FB_ERRO=true;window.dispatchEvent(new Event("fb-erro"))}
