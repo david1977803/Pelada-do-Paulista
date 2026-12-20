@@ -238,9 +238,10 @@ function init(){
 function iniciarFirebase(){
   FB=window.FB_API;if(!FB)return;setSync("conectando…");FB.usar(curPid);render();
   FB.ouvirEstado(snap=>{loaded=true;
+    if(semAcesso){semAcesso=false;render()}
     if(snap.existe){if(bancoVazio){bancoVazio=false;render()}if(snap.pendente)return;remotoAtual=snap.dados;aplicarRemoto();lembrarAtual();setSync(isAdmin?"sincronizado ✓":"atualizado ✓")}
     else{bancoVazio=curPid==="principal";remotoAtual=null;setSync(curPid==="principal"?"banco vazio":"pelada não encontrada");render()}
-  },e=>setSync("offline"));
+  },e=>{if(e&&e.code==="permission-denied")bloquearAcesso();else setSync("offline")});
   FB.aoLogar(async u=>{
     usuario=u;isAdminGlobal=false;isDono=false;adminsDoc=null;
     if(u){
@@ -255,13 +256,14 @@ function iniciarFirebase(){
 // quem pode alterar a pelada aberta: na original, os administradores do app; nas novas, também os administradores daquela pelada
 async function recalcAcesso(){
   acessoDoc=null;const pid=curPid;
-  if(FB&&usuario&&pid&&pid!=="principal"){try{acessoDoc=await FB.lerAcesso(pid)}catch(e){acessoDoc=null}}
+  if(FB&&usuario&&pid){try{acessoDoc=await FB.lerAcesso(pid)}catch(e){acessoDoc=null}}
   if(pid!==curPid)return;
   const em=usuario?(usuario.email||"").toLowerCase():"";
-  isAdmin=!!usuario&&(isAdminGlobal||(!!acessoDoc&&(acessoDoc.emails||[]).includes(em)));
+  isAdmin=!!usuario&&(isAdminGlobal||(pid!=="principal"&&!!acessoDoc&&(acessoDoc.emails||[]).includes(em)));
   remotoCaixa=null;
   if(FB){if(isAdmin&&curPid)FB.ouvirCaixa(c=>{remotoCaixa=c||{};aplicarRemoto()});else FB.pararCaixa()}
   if(!isAdmin&&!["jogo","times","campo","placar"].includes(tab))tab="jogo";
+  if(semAcesso&&FB&&curPid)FB.usar(curPid); // tenta de novo com a conta que acabou de entrar
   aplicarRemoto();render();
 }
 async function entrar(){try{await FB.entrar()}catch(e){toast("Não foi possível entrar: "+(e.code||e.message||e))}}
@@ -299,13 +301,55 @@ function banners(){
   let h="";
   if(window.FB_ERRO&&!FB)h+=`<div class="banner">Firebase ainda não configurado: edite o arquivo <b>firebase-config.js</b> (veja o LEIAME). Por enquanto os dados ficam só neste aparelho.</div>`;
   if(FB&&usuario&&!isAdmin){
-    if(curPid!=="principal")h+=`<div class="banner">Conectado como ${esc(usuario.email)}, mas este e-mail não é administrador desta pelada. Você está no modo visualização.</div>`;
+    const ehMembro=!!acessoDoc&&(acessoDoc.membros||[]).includes((usuario.email||"").toLowerCase());
+    if(ehMembro){}
+    else if(curPid!=="principal")h+=`<div class="banner">Conectado como ${esc(usuario.email)}, mas este e-mail não é administrador desta pelada. Você está no modo visualização.</div>`;
     else if(!adminsDoc)h+=`<div class="banner">Primeiro acesso: se você é o dono do app, toque abaixo para se registrar como administrador principal.<br><br><button class="btn keep" onclick="criarDono()">Sou o dono — configurar</button></div>`;
     else h+=`<div class="banner">Conectado como ${esc(usuario.email)}, mas este e-mail não é administrador. Você está no modo visualização.</div>`;
   }
   if(FB&&isAdmin&&bancoVazio&&curPid==="principal")h+=`<div class="banner">O banco de dados está vazio. Importe o cadastro do app antigo:<br><br><button class="btn" onclick="importarIniciais()">Importar dados iniciais</button></div>`;
   return h;
 }
+// ---------- Quem pode VER a pelada (acesso restrito por e-mail) ----------
+let semAcesso=false;
+function bloquearAcesso(){
+  semAcesso=true;S=blank();remotoAtual=null;remotoCaixa=null;
+  try{localStorage.removeItem(LSK(curPid))}catch(e){}
+  try{localStorage.setItem("peladas-recentes",JSON.stringify(recentes().filter(x=>x.id!==curPid)))}catch(e){}
+  setSync("acesso restrito");render();
+}
+function vSemAcesso(){
+  return `<div class="card" style="text-align:center;padding:24px 16px"><div style="font-size:40px">🔒</div><h2 style="justify-content:center">Pelada com acesso restrito</h2>
+  ${usuario?`<div class="meta">O e-mail <b>${esc(usuario.email)}</b> não está liberado para esta pelada. Peça ao organizador para cadastrar o seu e-mail.</div>
+    <div class="acts"><button class="btn sec keep" onclick="sair()">Entrar com outra conta</button><button class="btn sec keep" onclick="sairDaPelada()">Voltar ao início</button></div>`
+  :`<div class="meta">Só entra quem o organizador cadastrou. Entre com a conta Google do e-mail que você passou para ele.</div>
+    <div class="acts"><button class="btn keep" onclick="entrar()">Entrar com Google</button></div>`}</div>`;
+}
+const podeEditarAcesso=()=>{const em=usuario?(usuario.email||"").toLowerCase():"";return !!usuario&&(isAdminGlobal||(!!acessoDoc&&acessoDoc.dono===em)||(!acessoDoc&&isAdmin))};
+function vMembros(){
+  if(!FB||!usuario||!isAdmin||!curPid)return"";
+  const a=acessoDoc||{};const restrita=!!a.restrita;const m=(a.membros||[]).slice().sort();const pode=podeEditarAcesso();
+  return `<div class="card"><h2>🔒 Quem pode ver esta pelada<span class="r">${restrita?m.length+" e-mails":"aberta"}</span></h2>
+  <div class="seg" style="margin:6px 0 8px">${[[false,"Aberta (quem tiver o link)"],[true,"Restrita (só e-mails cadastrados)"]].map(([v,l])=>`<button class="${v===restrita?"on":""}" ${pode?`onclick="salvarMembros({restrita:${v}})"`:"disabled"}>${l}</button>`).join("")}</div>
+  <div class="meta">${restrita?"Só entra quem fizer login com um e-mail desta lista. Os administradores desta pelada sempre entram.":"Qualquer pessoa com o link ou o código vê esta pelada (sem login)."}</div>
+  ${pode?`<label>Adicionar e-mails (pode colar vários, separados por vírgula ou um por linha)</label>
+  <textarea id="m_add" rows="2" placeholder="luiz@gmail.com"></textarea><button class="btn full" style="margin-top:6px" onclick="addMembros()">Adicionar</button>`:""}
+  ${m.length?`<ul class="list" style="margin-top:8px">${m.map(e=>`<li><div class="grow name">${esc(e)}</div>${pode?`<button class="btn ghost" onclick="remMembro('${esc(e)}')">remover</button>`:""}</li>`).join("")}</ul>`:`<div class="meta" style="margin-top:6px">Nenhum e-mail cadastrado.</div>`}
+  ${!pode?`<div class="note">Só o gestor desta pelada (ou o dono do app) altera esta lista.</div>`:""}
+  <div class="note">Para enviar: toque no nome da pelada (no topo) → "Copiar link". Quem não estiver na lista vê só o cadeado.</div></div>`;
+}
+async function salvarMembros(patch){
+  const em=(usuario.email||"").toLowerCase();const base=acessoDoc||{dono:em,emails:[em]};
+  const a=Object.assign({},base,patch);a.membros=[...new Set((a.membros||[]).map(x=>x.toLowerCase()))];
+  try{await FB.salvarAcesso(curPid,a);acessoDoc=a;render();toast(a.restrita?"Pelada restrita aos e-mails cadastrados":"Pelada aberta para quem tiver o link")}
+  catch(e){toast("Não foi possível salvar: "+((e&&e.code)||e)+". Confira se as regras novas do Firestore foram publicadas.")}
+}
+function addMembros(){const v=($("#m_add").value||"").toLowerCase().split(/[\s,;]+/).map(x=>x.trim()).filter(Boolean);
+  const ok=v.filter(x=>/^\S+@\S+\.\S+$/.test(x)),ruim=v.filter(x=>!/^\S+@\S+\.\S+$/.test(x));
+  if(!ok.length){toast("Digite um e-mail válido");return}
+  salvarMembros({membros:[...((acessoDoc||{}).membros||[]),...ok]});if(ruim.length)setTimeout(()=>toast("Ignorados (inválidos): "+ruim.join(", ")),1900)}
+function remMembro(e){confirmar("Tirar "+e+" desta pelada?",()=>salvarMembros({membros:((acessoDoc||{}).membros||[]).filter(x=>x!==e)}),"Tirar")}
+
 // ---------- Tela inicial: entrar com o código ou criar uma nova pelada ----------
 // rascunho do formulário de criação (fica guardado se o login do Google recarregar a página)
 let inicio="menu",rasc=null;try{const g=JSON.parse(sessionStorage.getItem("pelada-rasc"));if(g){inicio="criar";rasc=g}}catch(e){}
@@ -399,7 +443,7 @@ async function entrarCodigo(c){
 async function abrirPelada(pid){
   closeSheet();
   if(curPid){clearTimeout(saveTimer);if(dirty&&!saving)await flush()}
-  dirty=false;tentativas=0;
+  dirty=false;tentativas=0;semAcesso=false;
   const info=recentes().find(x=>x.id===pid)||{};
   curPid=pid;try{if(pid)localStorage.setItem("pelada-atual",pid);else localStorage.removeItem("pelada-atual")}catch(e){}
   const local=pid?lsGet():null;S=local?merge(local):blank();
@@ -461,8 +505,10 @@ function render(){
   if(!tabsVis.some(([k])=>k===tab))tab="jogo";
   $("#nav").innerHTML=tabsVis.map(([k,l])=>`<button class="${tab===k?"on":""}" onclick="go('${k}')">${ICON[k]}${l}</button>`).join("");
   const v={jogo:vJogo,times:vTimes,campo:vCampo,placar:vPlacar,caixa:vCaixa,elenco:vElenco}[tab];
+  if(semAcesso){$("#nav").innerHTML="";$("#hTitle").textContent="Pelada";$("#hSub").textContent="acesso restrito";$("#app").innerHTML=vSemAcesso();
+    $("#login").innerHTML=!FB?"":usuario?`<button class="hbtn" onclick="sair()">Sair</button>`:`<button class="hbtn" onclick="entrar()">Entrar</button>`;return}
   $("#app").innerHTML=banners()+v();
-  $("#login").innerHTML=!FB?"":usuario?`<button class="hbtn" onclick="sair()" title="${esc(usuario.email)}">${isAdmin?"Admin":"Visitante"} · Sair</button>`:`<button class="hbtn" onclick="entrar()">Entrar (admin)</button>`;
+  $("#login").innerHTML=!FB?"":usuario?`<button class="hbtn" onclick="sair()" title="${esc(usuario.email)}">${isAdmin?"Admin":"Visitante"} · Sair</button>`:`<button class="hbtn" onclick="entrar()">Entrar</button>`;
 }
 function go(t){tab=t;render();window.scrollTo(0,0)}
 
@@ -1391,6 +1437,7 @@ function vElenco(){
   <div class="card"><h2>Elenco<span class="r">${js.length} jogadores</span></h2>
   ${js.length?`<ul class="list">${js.map(j=>`<li onclick="editJog('${j.id}')" style="cursor:pointer"><div class="grow"><div class="name">${esc(j.nome)} ${j.pos==="Goleiro"?"🧤":""}</div><div class="meta">${j.pos} · ${j.tipo}</div></div><span class="stars">${stars(j.nivel)}</span></li>`).join("")}</ul>`:`<div class="empty">Nenhum jogador ainda.</div>`}</div>
   ${vAdmins()}
+  ${vMembros()}
   <div class="card"><button class="btn sec full" onclick="editJogo()">Configurações da pelada</button>
   <button class="btn sec full" style="margin-top:8px" onclick="backup()">Transferir / backup dos dados</button>
   <div class="note">${FB?"Os dados ficam salvos no Firebase e aparecem para todos que abrirem o link.":"Os dados ficam salvos neste aparelho."}</div></div>`;
