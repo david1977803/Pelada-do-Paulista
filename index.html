@@ -468,7 +468,9 @@ function go(t){tab=t;render();window.scrollTo(0,0)}
 
 // ---------- Jogo / presença ----------
 function lists(){
-  const st=S.jogo.status, ordem=S.jogo.ordem.filter(id=>st[id]==="sim"&&P(id));
+  const st=S.jogo.status;const ch=(S.jogo.chegada||[]).filter(P);
+  // quem já chegou vem primeiro, na ordem da Lista de chegada (aba Times, com as correções ▲▼); depois os demais confirmados
+  const ordem=[...ch.filter(id=>st[id]==="sim"),...S.jogo.ordem.filter(id=>st[id]==="sim"&&P(id)&&!ch.includes(id))];
   const vagas=+S.config.vagas||0;
   return{conf:ordem.slice(0,vagas),espera:ordem.slice(vagas),nao:S.jogadores.filter(j=>st[j.id]==="nao"),pend:S.jogadores.filter(j=>!st[j.id])};
 }
@@ -500,7 +502,8 @@ function setP(id,v){const st=S.jogo.status;if(v)st[id]=v;else delete st[id];S.jo
 function toggleP(id){const c=S.jogo.status[id];setP(id,c==="sim"?"nao":c==="nao"?null:"sim")}
 function txtLista(){
   const L=lists();let t=`⚽ *${S.config.nome}*\n📅 ${fmtDate(S.jogo.data)} ${S.config.horario}${S.config.local?"\n📍 "+S.config.local:""}\n\n✅ *Confirmados (${L.conf.length}/${S.config.vagas})*\n`;
-  t+=L.conf.map((id,i)=>`${i+1}. ${P(id).nome}${P(id).pos==="Goleiro"?" 🧤":""}`).join("\n")||"—";
+  const hc=S.jogo.hora||{};const chg=S.jogo.chegada||[];
+  t+=L.conf.map((id,i)=>`${i+1}. ${P(id).nome}${P(id).pos==="Goleiro"?" 🧤":""}${chg.includes(id)&&hc[id]?" – "+hhmm(hc[id]):""}`).join("\n")||"—";
   for(let i=L.conf.length;i<S.config.vagas;i++)t+=`\n${i+1}. `;
   if(L.espera.length)t+=`\n\n⏳ *Espera*\n`+L.espera.map((id,i)=>`${i+1}. ${P(id).nome}`).join("\n");
   if(L.nao.length)t+=`\n\n❌ *Não vão:* `+L.nao.map(j=>j.nome).join(", ");
@@ -675,7 +678,7 @@ function vChegada(){
    h+=`<div class="card"><h2>Jogos do dia<span class="r">${R.length?R.length+"º jogo em andamento":""}</span></h2>${R.length?`<ul class="list">${R.map(r=>`<li onclick="campoRod=${R.indexOf(r)};go('campo')" style="cursor:pointer"><span class="rank">${r.n}º</span><div class="grow"><div class="name">${esc(nomeLado(r.a))} x ${esc(nomeLado(r.b))}</div><div class="meta">${r.venc?"🏆 venceu "+esc(r[r.venc].nome):"em andamento"} · ${hhmm(r.ini)}</div></div></li>`).join("")}</ul>`:`<div class="meta">O 1º jogo é Time 1 x Time 2. Quem vencer fica e enfrenta o próximo time da fila.</div>${M.T[0].length&&M.T[1].length?`<button class="btn full" style="margin-top:8px" onclick="iniciarJogos()">▶ Iniciar 1º jogo (Time 1 x Time 2)</button>`:""}`}</div>`;}
   h+=M.T.map((t,i)=>teamCard(t,i,M,TN(i))).join("");
   if(M.espera.length)h+=`<div class="card"><h2>Sem time<span class="r">${M.espera.length}</span></h2><div class="meta">Dois toques para colocar num time.</div><ul class="list">${M.espera.map((id,i)=>`<li ondblclick="substituir('${id}')" onclick="tapSem('${id}')" style="cursor:pointer;user-select:none;-webkit-user-select:none"><span class="rank">${i+1}</span><div class="grow name">${esc(P(id).nome)}</div><span class="meta">${P(id).pos}</span></li>`).join("")}</ul></div>`;
-  if(M.ch.length)h+=`<div class="card"><h2>Lista de chegada<span class="r">${M.ch.length} jogadores</span></h2><div class="meta">Use ▲▼ para corrigir a ordem.</div><ul class="list">${M.ch.map((id,i)=>`<li><span class="rank">${i+1}</span><div class="grow"><div class="name">${esc(P(id).nome)} ${bolinhas(id)}</div><div class="meta">🕒 ${hhmm((S.jogo.hora||{})[id])} · ${P(id).pos}</div></div>${M.ant.has(id)?`<span class="pill g">anterior</span>`:""}<button class="mini adm" ${i===0?"disabled":""} onclick="moverChegada('${id}',-1)">▲</button><button class="mini adm" ${i===M.ch.length-1?"disabled":""} onclick="moverChegada('${id}',1)">▼</button><button class="btn ghost" onclick="saiu('${id}')">✕</button></li>`).join("")}</ul></div>`;
+  if(M.ch.length)h+=`<div class="card"><h2>Lista de chegada<span class="r">${M.ch.length} jogadores</span></h2><div class="meta">Use ▲▼ para corrigir a ordem. A lista da aba Jogo e o que é compartilhado seguem esta ordem.</div><button class="btn full keep" style="margin:8px 0" onclick="verPelada('atual')">📋 Copiar / compartilhar / exportar a lista de chegada</button><ul class="list">${M.ch.map((id,i)=>`<li><span class="rank">${i+1}</span><div class="grow"><div class="name">${esc(P(id).nome)} ${bolinhas(id)}</div><div class="meta">🕒 ${hhmm((S.jogo.hora||{})[id])} · ${P(id).pos}</div></div>${M.ant.has(id)?`<span class="pill g">anterior</span>`:""}<button class="mini adm" ${i===0?"disabled":""} onclick="moverChegada('${id}',-1)">▲</button><button class="mini adm" ${i===M.ch.length-1?"disabled":""} onclick="moverChegada('${id}',1)">▼</button><button class="btn ghost" onclick="saiu('${id}')">✕</button></li>`).join("")}</ul></div>`;
   h+=`<div class="card"><div class="meta">${esc(S.config.tipoCampo||"Futebol de campo")}: ${NT()} por time (goleiro + ${LINHA()} de linha${LINHA()===10?", esquema 4-4-2":""}).</div>
     <button class="btn full keep" style="margin-top:10px" onclick="shareTimes()">Compartilhar times</button></div>`;
   return h;
