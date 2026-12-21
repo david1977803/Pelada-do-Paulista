@@ -122,6 +122,8 @@ body.ro .mini.adm{display:none}
 .pl.sai .pn{color:#fff;background:#dc2626;border-radius:6px;padding:0 4px;animation:pisca .9s infinite}
 .sai-ban{background:#fee2e2;color:#991b1b}
 .sai-card{border-color:#fecaca}
+.xbtn{border:1px solid var(--line);background:var(--card);color:var(--red);border-radius:50%;width:30px;height:30px;font:700 14px system-ui;cursor:pointer;flex:none;padding:0;line-height:1}
+body.ro .xbtn{display:none}
 </style>
 </head>
 <body>
@@ -946,6 +948,40 @@ function iniciarJogos(fica){
   S.jogo.crono={acum:0,ini:Date.now()};live=null;
   campoRod=null;if(!fica)tab="campo";commit();toast("1º jogo começou! Cronômetro ligado");
 }
+// ---------- Goleiro não sai na troca de times ----------
+// goleiro de um lado do jogo: o escolhido no app, ou quem o campo põe no gol
+function goleiroDe(r,side){const ids=r[side].ids.filter(P);const g=escalar(ids,(S.jogo.gk||{})["r"+r.n+side]).find(p=>p.y===127&&p.id);return g?g.id:null}
+// monta quem entra: o goleiro do time que perdeu continua no gol; linha pela fila (quem jogou menos, mais tempo parado, ordem de chegada)
+function montarEntrada(t){
+  const r=rodAtual();const W=r[t.lado];const N=NT();
+  const ch=S.jogo.chegada||[];const no=new Set([...W.ids,...(t.desistiu||[])]);
+  const presente=id=>P(id)&&ch.includes(id)&&!no.has(id);
+  const f=filaPrioridade([...no]);
+  let gk=t.gk&&presente(t.gk)?t.gk:null;
+  if(!gk)gk=f.find(id=>P(id).pos==="Goleiro")||null; // goleiro saiu/desistiu: entra o próximo goleiro da fila
+  const res=gk?[gk]:[];
+  (t.ficam||[]).filter(id=>presente(id)&&!res.includes(id)).forEach(id=>{if(res.length<N)res.push(id)});
+  const lin=f.filter(id=>!res.includes(id)&&P(id).pos!=="Goleiro");
+  const outrosGk=f.filter(id=>!res.includes(id)&&P(id).pos==="Goleiro");
+  for(const id of [...lin,...outrosGk]){if(res.length>=N)break;res.push(id)}
+  t.gkEntra=gk;t.entra=res;return res;
+}
+// ✕ num jogador da lista "Saem" ou "Entram"
+function opcoesTransicao(id,lista){
+  const t=transicaoAtual();if(!t||RO())return;const j=P(id);
+  openSheet(`<h3>${esc(j.nome)}</h3><div class="meta">${lista==="sai"?"Está na lista dos que saem de campo.":"Está na lista dos que entram."}</div>
+  <div style="display:grid;gap:8px;margin-top:12px">
+  ${lista==="sai"?`<button class="btn" onclick="transFica('${id}')">Continua em campo (não sai)</button>`
+   :`<button class="btn" onclick="transDesiste('${id}')">Desistiu deste jogo (entra o próximo da fila)</button>`}
+  <button class="btn danger" onclick="transEmbora('${id}')">Foi embora (tirar da lista de hoje)</button>
+  <button class="btn sec" onclick="closeSheet()">Cancelar</button></div>`);
+}
+function transFica(id){const t=transicaoAtual();if(!t)return;t.ficam=[...new Set([...(t.ficam||[]),id])];t.desistiu=(t.desistiu||[]).filter(x=>x!==id);montarEntrada(t);closeSheet();commit();toast(P(id).nome+" continua em campo")}
+function transDesiste(id){const t=transicaoAtual();if(!t)return;t.desistiu=[...new Set([...(t.desistiu||[]),id])];t.ficam=(t.ficam||[]).filter(x=>x!==id);montarEntrada(t);closeSheet();commit();toast(P(id).nome+" desistiu deste jogo")}
+function transEmbora(id){const t=transicaoAtual();if(!t)return;
+  confirmar(P(id).nome+" foi embora? Ele sai da lista de chegada de hoje e não entra mais nos próximos jogos.",()=>{
+    S.jogo.chegada=(S.jogo.chegada||[]).filter(x=>x!==id);t.ficam=(t.ficam||[]).filter(x=>x!==id);montarEntrada(t);commit();toast(P(id).nome+" saiu da lista de hoje")},"Foi embora")}
+
 // ---------- Fim de jogo com confirmação e aviso de quem sai ----------
 function vencedor(lado){
   const r=rodAtual();if(!r||r.venc||RO())return;
@@ -958,8 +994,8 @@ function finalizarJogo(lado){
   closeSheet();const r=rodAtual();if(!r||r.venc)return;
   r.venc=lado;r.fim=Date.now();const W=r[lado],L=r[lado==="a"?"b":"a"];
   {const pa=rodPartida(r);pa.id=uid();pa.gols=(r.gols||[]).map(g=>Object.assign({},g));S.partidas.push(pa);r.pid=pa.id}
-  const entra=desafiante(W.ids);
-  S.jogo.transicao={n:r.n,lado,entra:entra.slice()};
+  const ladoL=lado==="a"?"b":"a";
+  S.jogo.transicao={n:r.n,lado,gk:goleiroDe(r,ladoL),ficam:[],desistiu:[],entra:[]};montarEntrada(S.jogo.transicao);const entra=S.jogo.transicao.entra;
   S.jogo.crono={acum:0,ini:null};campoRod=null;campoProx=false;tab="campo";commit();
   const sai=L.ids.filter(x=>!entra.includes(x));
   toast(`${W.nome} venceu · ${sai.length} saem de campo`);
@@ -967,10 +1003,10 @@ function finalizarJogo(lado){
 function transicaoAtual(){const t=S.jogo.transicao;const r=rodAtual();return t&&r&&r.venc&&t.n===r.n?t:null}
 function aplicarTransicao(){
   const t=transicaoAtual();if(!t)return;const r=rodAtual();const lado=t.lado;const W=r[lado];
-  const ch=S.jogo.chegada||[];let chal=t.entra.filter(x=>P(x)&&ch.includes(x)&&!W.ids.includes(x));
-  if(chal.length<NT()){const extra=desafiante([...W.ids,...chal]).filter(x=>!chal.includes(x));chal=[...chal,...extra].slice(0,NT())}
+  const chal=montarEntrada(t).slice();
   const n=r.n+1;S.jogo.gk=S.jogo.gk||{};
   const gW=S.jogo.gk["r"+r.n+lado];if(gW&&W.ids.includes(gW))S.jogo.gk["r"+n+lado]=gW;
+  const ladoNovo=lado==="a"?"b":"a";if(t.gkEntra&&chal.includes(t.gkEntra))S.jogo.gk["r"+n+ladoNovo]=t.gkEntra;
   const fica={ids:W.ids.slice(),cor:W.cor,nome:W.nome},novo={ids:chal,cor:1-W.cor,nome:"Time "+(r.n+2)};
   rods().push(lado==="a"?{n,a:fica,b:novo,venc:null,ini:Date.now(),lado:1,gols:[]}:{n,a:novo,b:fica,venc:null,ini:Date.now(),lado:1,gols:[]});
   S.jogo.transicao=null;S.jogo.crono={acum:0,ini:null};campoRod=null;commit();toast(`${n}º jogo: ${W.nome} x ${novo.nome}`);
@@ -982,13 +1018,15 @@ function voltarFimJogo(){const t=transicaoAtual();if(!t)return;
 function vTransicao(r,t){
   const L=r[t.lado==="a"?"b":"a"];const sai=L.ids.filter(x=>P(x)&&!t.entra.includes(x));const entra=t.entra.filter(P);
   const vemDoPerdedor=entra.filter(x=>L.ids.includes(x));const novos=entra.filter(x=>!L.ids.includes(x));
-  const corNovo=TEAM_COLORS[1-r[t.lado].cor];
-  const li=(x,extra)=>`<li>${avatar(P(x),"#999","av sm")}<div class="grow"><div class="name">${esc(P(x).nome)}</div><div class="meta">${P(x).pos}${extra||""}</div></div></li>`;
-  return `<div class="card sai-card"><h2>🔴 Saem de campo (${sai.length})</h2><div class="meta">Os que estão piscando no campo. Avise para saírem.</div>
-    <ul class="list">${sai.map(x=>li(x)).join("")||'<li class="meta">Ninguém sai.</li>'}</ul></div>
-  <div class="card"><h2>🟢 Entram (${novos.length})<span class="r">colete ${corNovo[0].toLowerCase()}</span></h2>
-    <ul class="list">${novos.map(x=>li(x,` · chegou em ${(S.jogo.chegada||[]).indexOf(x)+1}º`)).join("")||'<li class="meta">Ninguém de fora.</li>'}</ul>
-    ${vemDoPerdedor.length?`<div class="meta" style="margin-top:6px">Continuam para completar o time: ${vemDoPerdedor.map(x=>esc(P(x).nome)).join(", ")}</div>`:""}</div>
+  const corNovo=TEAM_COLORS[1-r[t.lado].cor];const ch=S.jogo.chegada||[];
+  const li=(x,lista,extra)=>`<li>${avatar(P(x),"#999","av sm")}<div class="grow"><div class="name">${esc(P(x).nome)}${x===t.gkEntra?" 🧤":""}</div><div class="meta">${P(x).pos}${extra||""}</div></div><button class="xbtn adm" title="Opções" onclick="opcoesTransicao('${x}','${lista}')">✕</button></li>`;
+  const des=(t.desistiu||[]).filter(P);
+  return `<div class="card sai-card"><h2>🔴 Saem de campo (${sai.length})</h2><div class="meta">Os que estão piscando no campo. Toque no ✕ se alguém não for sair.</div>
+    <ul class="list">${sai.map(x=>li(x,"sai")).join("")||'<li class="meta">Ninguém sai.</li>'}</ul></div>
+  <div class="card"><h2>🟢 Entram (${novos.length})<span class="r">colete ${corNovo[0].toLowerCase()}</span></h2><div class="meta">Toque no ✕ se alguém desistir de entrar: o próximo da fila entra no lugar.</div>
+    <ul class="list">${novos.map(x=>li(x,"entra",` · chegou em ${ch.indexOf(x)+1}º`)).join("")||'<li class="meta">Ninguém de fora.</li>'}</ul>
+    ${vemDoPerdedor.length?`<div class="meta" style="margin-top:6px">Continuam em campo${t.gkEntra&&vemDoPerdedor.includes(t.gkEntra)?" (goleiro no gol)":""}: ${vemDoPerdedor.map(x=>esc(P(x).nome)+(x===t.gkEntra?" 🧤":"")+` <button class="xbtn adm" onclick="opcoesTransicao('${x}','entra')">✕</button>`).join(", ")}</div>`:""}
+    ${des.length?`<div class="meta" style="margin-top:6px">Desistiram deste jogo: ${des.map(x=>esc(P(x).nome)).join(", ")}</div>`:""}</div>
   <div class="card adm"><button class="btn full" style="padding:14px;font-size:16px" onclick="aplicarTransicao()">🔄 Fazer as substituições e montar o ${r.n+1}º jogo</button>
     <button class="btn sec full" style="margin-top:8px" onclick="voltarFimJogo()">↶ O jogo não acabou (desfazer resultado)</button></div>`;
 }
@@ -1140,7 +1178,7 @@ function montarDe(f){const N=NT();const gk=f.find(id=>P(id).pos==="Goleiro");
   const lin=f.filter(id=>id!==gk&&P(id).pos!=="Goleiro");const outros=f.filter(id=>id!==gk&&P(id).pos==="Goleiro");
   const L=N-(gk?1:0);const pega=lin.length>=L?lin.slice(0,L):[...lin,...outros].sort((a,b)=>f.indexOf(a)-f.indexOf(b)).slice(0,L);
   return [...(gk?[gk]:[]),...pega]}
-function proximosTimes(r){const f=filaPrioridade([...r.a.ids,...r.b.ids]);const t3=montarDe(f);const t4=montarDe(f.filter(x=>!t3.includes(x)));return [t3,t4]}
+function proximosTimes(r){const f=filaPrioridade([...r.a.ids,...r.b.ids]).filter(id=>P(id).pos!=="Goleiro");const n=NT()-1;return [f.slice(0,n),f.slice(n,2*n)]}
 
 // ---------- Histórico: grava a lista do dia sozinho ----------
 const diaDe=ts=>ts?iso(new Date(ts)):null;
