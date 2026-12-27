@@ -124,6 +124,11 @@ body.ro .mini.adm{display:none}
 .sai-card{border-color:#fecaca}
 .xbtn{border:1px solid var(--line);background:var(--card);color:var(--red);border-radius:50%;width:30px;height:30px;font:700 14px system-ui;cursor:pointer;flex:none;padding:0;line-height:1}
 body.ro .xbtn{display:none}
+.vsai{position:absolute;right:6px;z-index:3;border:0;border-radius:99px;padding:6px 10px;font:700 12px system-ui;background:rgba(0,0,0,.55);color:#fff;cursor:pointer}
+.vsai.top{top:6px}.vsai.bot{bottom:6px}
+@keyframes piscaBtn{0%,100%{opacity:1}50%{opacity:.45}}
+.vsai.on{background:#dc2626;animation:piscaBtn .9s infinite}
+body.ro .vsai{display:none}
 </style>
 </head>
 <body>
@@ -655,7 +660,6 @@ function colocarAuto(id){
 }
 function chegou(id){
   S.jogo.chegada=S.jogo.chegada||[];S.jogo.hora=S.jogo.hora||{};
-  fecharDiaAnterior();
   if(!S.jogo.fixo)S.jogo.fixo=[[],[],[],[]];
   if(!S.jogo.chegada.includes(id)){S.jogo.hora[id]=Date.now();S.jogo.chegada.push(id);colocarAuto(id)}
   if(S.jogo.status[id]!=="sim")setPSilent(id);busca="";syncTimesChegada();commit()}
@@ -709,7 +713,7 @@ function vTimes(){
 function vChegada(){
   if(!S.jogadores.length)return `<div class="card empty">Cadastre a turma na aba <b>Elenco</b> primeiro.</div>`;
   const M=montarChegada();const nAnt=(S.anterior||[]).filter(P).length;
-  let h=`<div class="card"><h2>Jogo anterior${S.anteriorData?" · "+fmtDate(S.anteriorData):""}<span class="r">${nAnt} jogadores</span></h2>
+  let h=avisoListaAntiga()+`<div class="card"><h2>Jogo anterior${S.anteriorData?" · "+fmtDate(S.anteriorData):""}<span class="r">${nAnt} jogadores</span></h2>
     <div class="meta">${nAnt?"Quem jogou o jogo anterior tem prioridade nos times 1 e 2. A lista é atualizada sozinha ao encerrar cada jogo.":"Primeira vez? Marque quem jogou o último jogo para o app aplicar a regra."}</div>
     <button class="btn sec full" style="margin-top:8px" onclick="editAnterior()">${nAnt?"Ajustar quem jogou o anterior":"Marcar quem jogou o anterior"}</button></div>`;
   // quem ainda não chegou: confirmados primeiro, depois o resto
@@ -841,7 +845,7 @@ function vCampo(){
       if(p.vazio)return `<div class="pl" style="${st}" onclick="vagaLivre('t:${t}:gol')"><div class="av livre">+</div></div>`;
       const j=P(p.id);const red=ch&&t<2&&!ant.has(p.id);
       return `<div class="pl" style="${st}" onclick="tapJog('${p.id}',${t})">${avOrd(j,cor,chg.indexOf(p.id))}<div class="pn">${esc(j.nome)}</div></div>`}).join("")};
-  return `<div class="campo">${vCrono()}
+  return `<div class="campo">${avisoListaAntiga()}${vCrono()}
     <div class="tsrow">${btn(1)}${btn(3)}</div>
     <div class="pitchWrap">${PITCH}${cima<nT?draw(cima,true):""}${draw(baixo,false)}
       <div class="vs"><i style="background:${TEAM_COLORS[baixo][1]}"></i>x<i style="background:${TEAM_COLORS[cima][1]}"></i></div></div>
@@ -982,6 +986,37 @@ function transEmbora(id){const t=transicaoAtual();if(!t)return;
   confirmar(P(id).nome+" foi embora? Ele sai da lista de chegada de hoje e não entra mais nos próximos jogos.",()=>{
     S.jogo.chegada=(S.jogo.chegada||[]).filter(x=>x!==id);t.ficam=(t.ficam||[]).filter(x=>x!==id);montarEntrada(t);commit();toast(P(id).nome+" saiu da lista de hoje")},"Foi embora")}
 
+// ---------- Ver antes quem sai (botões nos cantos direitos do campo) ----------
+let campoVerSai=null; // lado do jogo atual que está sendo simulado como perdedor ("a" embaixo, "b" em cima)
+function simularSaida(r,ladoPerde){
+  const ladoVence=ladoPerde==="a"?"b":"a";const t={n:r.n,lado:ladoVence,gk:goleiroDe(r,ladoPerde),ficam:[],desistiu:[],entra:[]};
+  montarEntrada(t);const sai=r[ladoPerde].ids.filter(x=>P(x)&&!t.entra.includes(x));const entra=t.entra.filter(x=>!r[ladoPerde].ids.includes(x));
+  return{sai,entra,gk:t.gkEntra};
+}
+function verSai(lado){campoVerSai=campoVerSai===lado?null:lado;render()}
+function vVerSai(r){
+  if(!campoVerSai)return"";const s=simularSaida(r,campoVerSai);const perde=r[campoVerSai],vence=r[campoVerSai==="a"?"b":"a"];
+  return `<div class="card sai-card" style="margin-top:8px"><h2>👁 Se o ${esc(nomeLado(perde))} perder<span class="r"><button class="xbtn" style="color:var(--mut)" onclick="verSai(null)">✕</button></span></h2>
+  <div class="meta">Só uma prévia: nada muda até você confirmar o vencedor.</div>
+  <div class="meta" style="margin:8px 0 2px;font-weight:700;color:#991b1b">🔴 Saem (${s.sai.length}) — piscando no campo</div><div>${s.sai.map(x=>esc(P(x).nome)).join(", ")||"ninguém"}</div>
+  <div class="meta" style="margin:8px 0 2px;font-weight:700;color:var(--g)">🟢 Entram (${s.entra.length})</div><div>${s.entra.map(x=>esc(P(x).nome)).join(", ")||"ninguém"}</div>
+  ${s.gk&&perde.ids.includes(s.gk)?`<div class="meta" style="margin-top:6px">🧤 ${esc(P(s.gk).nome)} continua no gol.</div>`:""}</div>`;
+}
+// restaurar uma lista do histórico como lista de chegada atual (para quando a lista foi trocada por engano)
+function restaurarLista(i){
+  const g=S.jogos[i];if(!g)return;const L=listaDe(g).filter(x=>P(x.id));
+  confirmar(`Usar a lista de ${fmtDate(g.data)} (${L.length} jogadores, mesma ordem e horários) como a lista de chegada atual?${rods().length?" Os jogos de hoje serão zerados.":""} Os times serão montados pela ordem de chegada; depois você ajusta à mão.`,()=>{
+    const atual=(S.jogo.chegada||[]).filter(id=>P(id)&&!L.some(x=>x.id===id));
+    S.jogo.hora=S.jogo.hora||{};L.forEach(x=>{if(x.hora)S.jogo.hora[x.id]=x.hora});
+    S.jogo.chegada=[...L.map(x=>x.id),...atual];S.jogo.chegada.forEach(id=>{if(S.jogo.status[id]!=="sim")setPSilent(id)});
+    S.jogo.fixo=null;S.jogo.ordemResto=null;S.jogo.rodadas=[];S.jogo.transicao=null;S.jogo.gk={};
+    closeSheet();syncTimesChegada();commit();toast("Lista de "+fmtDate(g.data)+" restaurada");go("times")},"Restaurar lista")}
+function avisoListaAntiga(){
+  const h=S.jogo.hora||{};const ds=(S.jogo.chegada||[]).filter(P).map(id=>h[id]?iso(new Date(h[id])):null).filter(Boolean);
+  const hoje=iso(new Date());if(!ds.length||ds.some(d=>d>=hoje))return"";const d=ds.sort().pop();
+  return `<div class="banner adm">A lista de chegada é de <b>${fmtDate(d)}</b>. Quem você marcar agora entra no fim dela. Para começar a lista de hoje do zero, toque em <b>"Encerrar e próximo"</b> na aba Jogo (a lista de ${fmtDate(d)} fica no Histórico). O app não apaga nada sozinho.</div>`;
+}
+
 // ---------- Fim de jogo com confirmação e aviso de quem sai ----------
 function vencedor(lado){
   const r=rodAtual();if(!r||r.venc||RO())return;
@@ -1086,7 +1121,10 @@ function vRodada(){
   const r=prev?{n:r0.n,a:{ids:prox[0],cor:(nP-1)%2,nome:"Time "+nP},b:{ids:prox[1],cor:nP%2,nome:"Time "+(nP+1)},venc:null}:r0;
   const ch=S.jogo.chegada||[];
   const antesDe=new Set();R.slice(0,idx).forEach(x=>[...x.a.ids,...x.b.ids].forEach(i=>antesDe.add(i)));
-  const tr0=atual&&!prev?transicaoAtual():null;const saiSet=new Set(tr0?r[tr0.lado==="a"?"b":"a"].ids.filter(x=>!tr0.entra.includes(x)):[]);
+  const tr0=atual&&!prev?transicaoAtual():null;
+  if(!atual||prev||tr0||r.venc)campoVerSai=null;
+  const sim=campoVerSai?simularSaida(r,campoVerSai):null;
+  const saiSet=new Set(tr0?r[tr0.lado==="a"?"b":"a"].ids.filter(x=>!tr0.entra.includes(x)):sim?sim.sai:[]);
   const draw=(side,topo)=>{const s=r[side];if(prev)return escalar(s.ids).map(p=>{const x=topo?100-p.x:p.x,y=topo?140-p.y:p.y;const st=`left:${x}%;top:${y/1.4}%`;
       if(p.livre||p.vazio)return `<div class="pl" style="${st}"><div class="av livre"></div></div>`;
       const j=P(p.id);return `<div class="pl" style="${st}" onclick="infoJog('${p.id}')">${avOrd(j,TEAM_COLORS[s.cor][1],ch.indexOf(p.id))}<div class="pn">${esc(j.nome)}</div></div>`}).join("");const cor=TEAM_COLORS[s.cor][1];const chave="r"+r.n+side;
@@ -1107,10 +1145,12 @@ function vRodada(){
     ${linhaTop}
     ${prev?`<div class="banner" style="margin:4px 0">Prévia: ${esc(P3.nome)} x ${esc(P4.nome)} pela fila atual. Se faltar gente, o próximo time completa com quem perder.</div>`:""}
     <div class="pitchWrap">${PITCH}${draw("b",true)}${draw("a",false)}
+      ${atual&&!prev&&!tr0&&!r.venc?`<button class="vsai top ${campoVerSai==="b"?"on":""}" onclick="verSai('b')">👁 Quem sai</button><button class="vsai bot ${campoVerSai==="a"?"on":""}" onclick="verSai('a')">👁 Quem sai</button>`:""}
       <div class="vs"><i style="background:${TEAM_COLORS[r.a.cor][1]}"></i>x<i style="background:${TEAM_COLORS[r.b.cor][1]}"></i></div></div>
     ${linhaBot}
     ${r.venc&&!tr?`<div class="banner" style="background:var(--gl);color:var(--g);margin-top:8px">🏆 ${r.n}º jogo: venceu <b>${esc(nomeLado(r[r.venc]))}</b></div>`:""}
     ${tr?vTransicao(r,tr):""}
+    ${!tr&&campoVerSai?vVerSai(r):""}
     ${prev?"":`<div style="margin-top:6px">${atual?vCrono():""}</div>`}
     ${!prev&&atual&&!r.venc?`<div class="card" style="margin-top:8px;text-align:center"><div class="meta">Placar do ${r.n}º jogo</div><div style="font-size:24px;font-weight:800">${esc(r.a.nome)} ${golsLado(r,0)} × ${golsLado(r,1)} ${esc(r.b.nome)}</div><button class="btn full" style="margin-top:8px" onclick="go('placar')">⚽ Marcar gol / passe</button></div>`:""}
     ${!prev&&atual&&!r.venc?`<div class="card adm" style="margin-top:8px"><h2>Quem venceu o ${r.n}º jogo?</h2>
@@ -1229,6 +1269,7 @@ function verPelada(i){
   openSheet(`<h3>${i==="atual"?"Hoje (em andamento) · ":""}${esc(fmtDataLonga(g.data))}</h3><div class="meta">${L.length} jogadores${(g.jogosDia||[]).length?" · "+g.jogosDia.length+" jogos":""}</div>
   <div class="acts" style="margin-top:10px"><button class="btn" onclick="copy(window._txtPelada)">📋 Copiar</button><button class="btn sec" onclick="compartilhar(window._txtPelada)">📤 Compartilhar</button><button class="btn sec" onclick="baixarTexto('pelada-${g.data}.txt',window._txtPelada)">⬇ Exportar</button></div>
   <pre class="share" style="max-height:50vh">${esc(t)}</pre>
+  ${i!=="atual"?`<button class="btn sec full admonly" style="margin-top:8px" onclick="restaurarLista(${i})">♻ Usar esta lista como a lista de chegada atual</button>`:""}
   <div class="acts">${i!=="atual"?`<button class="btn danger admonly" onclick="apagarPelada(${i})">Apagar</button>`:""}<button class="btn sec" onclick="closeSheet()">Fechar</button></div>`);
 }
 function apagarPelada(i){confirmar("Apagar o registro de "+fmtDate(S.jogos[i].data)+" do histórico?",()=>{S.jogos.splice(i,1);commit()},"Apagar")}
