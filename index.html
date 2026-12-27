@@ -494,6 +494,8 @@ const TABS=[["jogo","Jogo"],["times","Times"],["campo","Campo"],["placar","Placa
 
 // ---------- Render ----------
 function render(){
+  if(curPid&&(!FB||isAdmin)&&(S.config.modoTimes||"chegada")==="chegada"&&!rods().length&&S.jogo.fixo&&S.jogo.fixo.length===4&&!S.jogo.reparo1){
+    const M=montarChegada();if(vagas12(M)&&(M.T[2].length+M.T[3].length+M.espera.length)){S.jogo.reparo1=true;completarComFila(null,true);setTimeout(commit,0)}}
   // no modo por chegada os times são sempre recalculados a partir da ordem de chegada (evita times desatualizados)
   if((S.config.modoTimes||"chegada")==="chegada")syncTimesChegada();
   if(!curPid){
@@ -652,12 +654,9 @@ function melhorTime(ts,j){const F=S.jogo.fixo;const ok=ts.filter(i=>cabe(F[i],j)
 // onde entra quem acabou de chegar (sem mexer em ninguém)
 function colocarAuto(id){
   if(rods().length)return;
-  const F=S.jogo.fixo;const j=P(id);const ant=S.anterior||[];const ch=S.jogo.chegada||[];
-  const ehAnt=!ant.length||ant.includes(id);
-  // vagas dos times 1 e 2 que os jogadores do jogo anterior que faltam chegar não conseguem ocupar
-  const M=montarChegada();const V=vagas12(M);const faltam=ant.filter(x=>P(x)&&!ch.includes(x)).length;
-  let t=null;
-  if(ehAnt||V-faltam>0)t=melhorTime([0,1],j);
+  const F=S.jogo.fixo;const j=P(id);
+  // o campo (times 1 e 2) enche primeiro, por ordem de chegada; só depois o time 3 e o time 4
+  let t=melhorTime([0,1],j);
   if(t==null)t=[2,3].find(i=>cabe(F[i],j));
   if(t!=null)F[t].push(id);else{S.jogo.ordemResto=S.jogo.ordemResto||[];S.jogo.ordemResto.push(id)}
 }
