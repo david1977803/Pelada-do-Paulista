@@ -514,7 +514,10 @@ function render(){
   const v={jogo:vJogo,times:vTimes,campo:vCampo,placar:vPlacar,caixa:vCaixa,elenco:vElenco}[tab];
   if(semAcesso){$("#nav").innerHTML="";$("#hTitle").textContent="Pelada";$("#hSub").textContent="acesso restrito";$("#app").innerHTML=vSemAcesso();
     $("#login").innerHTML=!FB?"":usuario?`<button class="hbtn" onclick="sair()">Sair</button>`:`<button class="hbtn" onclick="entrar()">Entrar</button>`;return}
+  // mantém a posição de rolagem das listas (ex.: "Quem chegou?") ao atualizar a tela
+  const _rol={};document.querySelectorAll("[data-rolagem]").forEach(el=>{_rol[el.id]=el.scrollTop});
   $("#app").innerHTML=banners()+v();
+  Object.entries(_rol).forEach(([id,t])=>{const el=document.getElementById(id);if(el)el.scrollTop=t});
   $("#login").innerHTML=!FB?"":usuario?`<button class="hbtn" onclick="sair()" title="${esc(usuario.email)}">${isAdmin?"Admin":"Visitante"} · Sair</button>`:`<button class="hbtn" onclick="entrar()">Entrar</button>`;
 }
 function go(t){tab=t;render();window.scrollTo(0,0)}
@@ -721,7 +724,7 @@ function vChegada(){
     .sort((a,b)=>((st[b.id]==="sim")-(st[a.id]==="sim"))||a.nome.localeCompare(b.nome,"pt-BR"));
   h+=`<div class="card adm"><h2>Quem chegou?<span class="r">${M.ch.length} no campo</span></h2>
     <input id="busca" placeholder="Buscar jogador…" value="${esc(busca)}" oninput="filtrar(this.value)" autocomplete="off">
-    <ul class="list" id="porChegar" style="max-height:320px;overflow:auto;margin-top:6px">${falta.map(j=>`<li data-n="${esc(j.nome.toLowerCase())}"><div class="grow"><div class="name">${esc(j.nome)} ${j.pos==="Goleiro"?"🧤":""}</div><div class="meta">${j.pos}${st[j.id]==="sim"?" · confirmado":""}</div></div>${M.ant.has(j.id)?`<span class="pill g">jogou anterior</span>`:`<span class="pill">não jogou</span>`}<button class="btn" style="padding:7px 12px" onclick="chegou('${j.id}')">Chegou</button></li>`).join("")||`<li class="meta">Todo mundo já chegou.</li>`}</ul></div>`;
+    <ul class="list" id="porChegar" data-rolagem style="max-height:320px;overflow:auto;margin-top:6px">${falta.map(j=>`<li data-n="${esc(j.nome.toLowerCase())}"><div class="grow"><div class="name">${esc(j.nome)} ${j.pos==="Goleiro"?"🧤":""}</div><div class="meta">${j.pos}${st[j.id]==="sim"?" · confirmado":""}</div></div>${M.ant.has(j.id)?`<span class="pill g">jogou anterior</span>`:`<span class="pill">não jogou</span>`}<button class="btn" style="padding:7px 12px" onclick="chegou('${j.id}')">Chegou</button></li>`).join("")||`<li class="meta">Todo mundo já chegou.</li>`}</ul></div>`;
   {const vg=vagas12(M);const fila=M.T[2].length+M.T[3].length+M.espera.length;
   h+=`<div class="card adm"><h2>Montagem dos times</h2><div class="meta">O app só coloca quem chega numa vaga; nunca troca ninguém sozinho. Com <b>dois toques</b> num jogador (aqui ou no Campo) você troca, move para outro time ou tira de time — vale para os 4 times.</div>
     ${vg&&fila&&!rods().length?`<button class="btn full" style="margin-top:10px" onclick="completarComFila()">Completar ${vg} vaga${vg>1?"s":""} dos times 1 e 2</button>`:""}
